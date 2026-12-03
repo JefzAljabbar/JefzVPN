@@ -1,106 +1,58 @@
-import java.util.Properties
-import java.io.FileInputStream
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val versionProps = Properties().apply {
-    load(FileInputStream(rootProject.file("version.properties")))
-}
+// versionCode naik otomatis di setiap build GitHub -> APK baru bisa menimpa yang lama
+val vCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
 android {
-    namespace = "com.jefz.jefzvpn"
+    namespace = "com.jefz.manager"
     compileSdk = 34
-
     defaultConfig {
-        applicationId = "com.jefz.jefzvpn"
+        applicationId = "com.jefz.manager"
         minSdk = 24
         targetSdk = 34
-        versionCode = versionProps.getProperty("versionCode").toInt()
-        versionName = versionProps.getProperty("versionName")
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Binary core (xray-core/tun2socks) untuk sekarang hanya dibuild untuk arm64-v8a
-        // (lihat scripts/build_core.sh). Batasi APK ke arch ini supaya tidak terpasang
-        // di device yang tidak punya binary core-nya (akan gagal connect kalau dipaksa).
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
+        versionCode = vCode
+        versionName = "1.0.$vCode"
     }
-
-    // Signing diambil dari env var yang disuplai GitHub Actions (lihat .github/workflows/build.yml).
-    // Keystore yang SAMA dipakai di setiap release -> update bisa dipasang tanpa uninstall.
+    // Keystore TETAP (di-commit) -> tanda tangan selalu sama -> update tanpa uninstall
     signingConfigs {
-        create("release") {
-            val ksPath = System.getenv("JEFZVPN_KEYSTORE_PATH")
-            if (ksPath != null) {
-                storeFile = file(ksPath)
-                storePassword = System.getenv("JEFZVPN_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("JEFZVPN_KEY_ALIAS")
-                keyPassword = System.getenv("JEFZVPN_KEY_PASSWORD")
-            }
+        create("jefz") {
+            storeFile = file("jefz.jks")
+            storePassword = "jefzmanager"
+            keyAlias = "jefz"
+            keyPassword = "jefzmanager"
         }
     }
-
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (System.getenv("JEFZVPN_KEYSTORE_PATH") != null) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("jefz")
+            isMinifyEnabled = false
         }
-        debug {
-            applicationIdSuffix = ".debug"
-        }
+        debug { signingConfig = signingConfigs.getByName("jefz") }
     }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    buildFeatures {
-        compose = true
-        viewBinding = true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
-    }
-
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
+    lint { abortOnError = false; checkReleaseBuilds = false }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
-    implementation("androidx.activity:activity-compose:1.9.1")
+    implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.navigation:navigation-compose:2.7.7")
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-
-    // Scan QR config (vmess://, vless://, trojan://, ss://)
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-
-    // Parsing JSON config Xray
-    implementation("com.google.code.gson:gson:2.11.0")
-
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation("io.coil-kt:coil-video:2.6.0")
 }
