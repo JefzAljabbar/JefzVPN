@@ -150,6 +150,13 @@ class JefzVpnService : VpnService() {
                 startForeground(NOTIF_ID, buildNotification(connecting = false))
                 startSpeedTracking()
                 DebugLog.write("CONNECTED")
+                scope.launch {
+                    delay(2500)
+                    DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()}")
+                    DebugLog.write("DIAG tes SOCKS->server: ${coreManager.socksSelfTest()}")
+                    val tail = coreManager.xrayLogTail()
+                    if (tail.isNotBlank()) DebugLog.write("DIAG xray.log:\n$tail")
+                }
             } catch (e: Throwable) {
                 DebugLog.write("ERROR saat connect(): ${e.stackTraceToString()}")
                 state.value = VpnState.ERROR

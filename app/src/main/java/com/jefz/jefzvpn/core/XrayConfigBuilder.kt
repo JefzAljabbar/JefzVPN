@@ -39,7 +39,35 @@ object XrayConfigBuilder {
             put("tag", "direct")
             put("protocol", "freedom")
         }
-        root.put("outbounds", JSONArray().put(outbound).put(direct))
+        // DNS di-hijack di dalam xray dan dikirim lewat TCP (lewat tunnel). Banyak server
+        // trojan/CDN tidak meneruskan UDP, sehingga DNS UDP biasa = "terhubung tapi tidak ada internet".
+        val dnsOut = JSONObject().apply {
+            put("tag", "dns-out")
+            put("protocol", "dns")
+            put(
+                "settings",
+                JSONObject().put("network", "tcp").put("address", "1.1.1.1").put("port", 53)
+            )
+        }
+        root.put("outbounds", JSONArray().put(outbound).put(direct).put(dnsOut))
+        root.put(
+            "routing",
+            JSONObject().apply {
+                put("domainStrategy", "AsIs")
+                put(
+                    "rules",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("type", "field")
+                            put("inboundTag", JSONArray().put("socks-in"))
+                            put("network", "udp")
+                            put("port", "53")
+                            put("outboundTag", "dns-out")
+                        }
+                    )
+                )
+            }
+        )
 
         // Mux mempercepat multiplexing koneksi -> mengurangi overhead handshake berulang
         root.put(

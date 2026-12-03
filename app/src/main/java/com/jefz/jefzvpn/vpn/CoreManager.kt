@@ -44,8 +44,8 @@ class CoreManager(private val context: Context) {
             xrayProcess = ProcessBuilder(bin.absolutePath, "run", "-c", configFile.absolutePath)
                 .directory(context.filesDir)
                 .redirectErrorStream(true)
-                // Buang output: kalau pipe stdout tidak dibaca, xray bisa macet saat buffer penuh.
-                .redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null")))
+                // Ke file (bukan pipe): tidak bisa macet saat penuh, dan bisa dibaca untuk diagnosa.
+                .redirectOutput(ProcessBuilder.Redirect.to(File(context.filesDir, "xray.log")))
                 .start()
             true
         } catch (e: Exception) {
@@ -85,6 +85,50 @@ class CoreManager(private val context: Context) {
         } catch (e: Throwable) {
             DebugLog.write("Gagal start hev-socks5-tunnel: ${e.stackTraceToString()}")
             false
+        }
+    }
+
+    fun xrayAlive(): Boolean = xrayProcess?.isAlive == true
+
+    fun xrayLogTail(n: Int = 15): String = try {
+        File(context.filesDir, "xray.log").readLines().takeLast(n).joinToString("\n")
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun readFully(i: java.io.InputStream, b: ByteArray) {
+        var n = 0
+        while (n < b.size) {
+            val r = i.read(b, n, b.size - n)
+            if (r < 0) throw java.io.EOFException()
+            n += r
+        }
+    }
+
+    /**
+     * Tes jalur xray -> server tunnel langsung lewat SOCKS5 lokal (tanpa TUN):
+     * CONNECT ke 1.1.1.1:80 lalu HEAD. Sekaligus mengukur latensi.
+     */
+    fun socksSelfTest(): String {
+        val t0 = System.nanoTime()
+        return try {
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT), 2000)
+                s.soTimeout = 8000
+                val o = s.getOutputStream()
+                val i = s.getInputStream()
+                o.write(byteArrayOf(5, 1, 0)); o.flush()
+                readFully(i, ByteArray(2))
+                o.write(byteArrayOf(5, 1, 0, 1, 1, 1, 1, 1, 0, 80)); o.flush()
+                val r = ByteArray(10)
+                readFully(i, r)
+                if (r[1].toInt() != 0) return "SOCKS CONNECT ditolak rep=${r[1]}"
+                o.write("HEAD / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n".toByteArray()); o.flush()
+                val line = i.bufferedReader().readLine()
+                "OK \"$line\" ${(System.nanoTime() - t0) / 1_000_000} ms"
+            }
+        } catch (e: Exception) {
+            "GAGAL ${e.javaClass.simpleName}: ${e.message}"
         }
     }
 
