@@ -27,6 +27,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JefzVpnApp(
     repository: ConfigRepository,
@@ -199,6 +200,7 @@ private fun formatSpeed(bytesPerSec: Long): String {
     return if (kb < 1024) "%.0f KB/s".format(kb) else "%.1f MB/s".format(kb / 1024.0)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServerRow(
     server: ServerConfig,
