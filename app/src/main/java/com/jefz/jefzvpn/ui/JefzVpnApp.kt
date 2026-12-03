@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
@@ -45,6 +46,7 @@ fun JefzVpnApp(
     var showAddSheet by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<ServerConfig?>(null) }
     var showExcludeSheet by remember { mutableStateOf(false) }
+    var showLogSheet by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     // id server -> ping ms (null = belum dites, -1 = gagal)
     var pingResults by remember { mutableStateOf<Map<String, Int?>>(emptyMap()) }
@@ -84,6 +86,9 @@ fun JefzVpnApp(
             TopAppBar(
                 title = { Text("JefzVPN", fontWeight = FontWeight.Bold) },
                 actions = {
+                    IconButton(onClick = { showLogSheet = true }) {
+                        Icon(Icons.Filled.BugReport, contentDescription = "Log")
+                    }
                     IconButton(onClick = { showExcludeSheet = true }) {
                         Icon(Icons.Filled.Settings, contentDescription = "Split tunneling")
                     }
@@ -157,6 +162,10 @@ fun JefzVpnApp(
 
     if (showExcludeSheet) {
         AppExcludeSheet(appSettings = appSettings, onDismiss = { showExcludeSheet = false })
+    }
+
+    if (showLogSheet) {
+        LogViewerSheet(onDismiss = { showLogSheet = false })
     }
 
     errorText?.let { msg ->

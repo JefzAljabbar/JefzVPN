@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import com.jefz.jefzvpn.JefzVpnApp
 import com.jefz.jefzvpn.MainActivity
 import com.jefz.jefzvpn.R
+import com.jefz.jefzvpn.core.DebugLog
 import com.jefz.jefzvpn.core.ServerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,7 @@ class JefzVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        DebugLog.write("onStartCommand action=${intent?.action}")
         when (intent?.action) {
             ACTION_DISCONNECT -> {
                 disconnect()
@@ -81,64 +83,79 @@ class JefzVpnService : VpnService() {
 
     private fun connect(config: ServerConfig) {
         state.value = VpnState.CONNECTING
+        DebugLog.write("connect() mulai untuk server ${config.displayName} (${config.protocol})")
         scope.launch {
-            val xrayOk = coreManager.startXray(config)
-            if (!xrayOk) {
-                state.value = VpnState.ERROR
-                stopSelf()
-                return@launch
-            }
-
-            val builder = Builder()
-                .setSession("JefzVPN")
-                .setMtu(1500)
-                .addAddress("10.10.10.2", 24)
-                .addDnsServer("1.1.1.1")
-                .addDnsServer("8.8.8.8")
-                .addRoute("0.0.0.0", 0)
-
-            // Hindari loop: paket menuju server tunnel sendiri harus lewat jaringan asli,
-            // bukan masuk lagi ke TUN.
-            config.let { builder.allowFamily(android.system.OsConstants.AF_INET) }
-
-            // Split-tunneling: aplikasi yang dipilih user di pengaturan tetap pakai
-            // jaringan asli, tidak lewat tunnel sama sekali.
-            val excluded = (application as JefzVpnApp).appSettings.excludedPackages.value
-            excluded.forEach { pkg ->
-                try {
-                    builder.addDisallowedApplication(pkg)
-                } catch (e: Exception) {
-                    // Paket sudah tidak terpasang / tidak valid, lewati saja.
-                }
-            }
-
-            tunInterface = builder.establish()
-            val fd = tunInterface?.fd
-            if (fd == null) {
-                state.value = VpnState.ERROR
-                stopSelf()
-                return@launch
-            }
-
-            // Secara default fd punya flag CLOEXEC (ditutup otomatis saat exec proses baru).
-            // Harus dibersihkan supaya tun2socks (proses terpisah) tetap bisa mewarisi &
-            // memakai fd TUN ini lewat "-device fd://<fd>".
             try {
-                android.system.Os.fcntlInt(tunInterface!!.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
-            } catch (e: Exception) {
-                Log.e("JefzVPN", "Gagal clear CLOEXEC pada fd TUN", e)
-            }
+                DebugLog.write("startXray...")
+                val xrayOk = coreManager.startXray(config)
+                DebugLog.write("startXray hasil=$xrayOk")
+                if (!xrayOk) {
+                    state.value = VpnState.ERROR
+                    stopSelf()
+                    return@launch
+                }
 
-            val tunOk = coreManager.startTun2socks(fd)
-            if (!tunOk) {
+                DebugLog.write("membangun VPN Builder...")
+                val builder = Builder()
+                    .setSession("JefzVPN")
+                    .setMtu(1500)
+                    .addAddress("10.10.10.2", 24)
+                    .addDnsServer("1.1.1.1")
+                    .addDnsServer("8.8.8.8")
+                    .addRoute("0.0.0.0", 0)
+
+                // Hindari loop: paket menuju server tunnel sendiri harus lewat jaringan asli,
+                // bukan masuk lagi ke TUN.
+                builder.allowFamily(android.system.OsConstants.AF_INET)
+
+                // Split-tunneling: aplikasi yang dipilih user di pengaturan tetap pakai
+                // jaringan asli, tidak lewat tunnel sama sekali.
+                val excluded = (application as JefzVpnApp).appSettings.excludedPackages.value
+                excluded.forEach { pkg ->
+                    try {
+                        builder.addDisallowedApplication(pkg)
+                    } catch (e: Exception) {
+                        DebugLog.write("Skip exclude app $pkg: ${e.message}")
+                    }
+                }
+
+                DebugLog.write("establish()...")
+                tunInterface = builder.establish()
+                val fd = tunInterface?.fd
+                DebugLog.write("establish() hasil fd=$fd")
+                if (fd == null) {
+                    state.value = VpnState.ERROR
+                    stopSelf()
+                    return@launch
+                }
+
+                // Secara default fd punya flag CLOEXEC (ditutup otomatis saat exec proses baru).
+                // Harus dibersihkan supaya tun2socks (proses terpisah) tetap bisa mewarisi &
+                // memakai fd TUN ini lewat "-device fd://<fd>".
+                try {
+                    android.system.Os.fcntlInt(tunInterface!!.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
+                } catch (e: Exception) {
+                    DebugLog.write("Gagal clear CLOEXEC: ${e.message}")
+                }
+
+                DebugLog.write("startTun2socks fd=$fd...")
+                val tunOk = coreManager.startTun2socks(fd)
+                DebugLog.write("startTun2socks hasil=$tunOk")
+                if (!tunOk) {
+                    state.value = VpnState.ERROR
+                    stopSelf()
+                    return@launch
+                }
+
+                state.value = VpnState.CONNECTED
+                startForeground(NOTIF_ID, buildNotification(connecting = false))
+                startSpeedTracking()
+                DebugLog.write("CONNECTED")
+            } catch (e: Exception) {
+                DebugLog.write("ERROR saat connect(): ${e.stackTraceToString()}")
                 state.value = VpnState.ERROR
                 stopSelf()
-                return@launch
             }
-
-            state.value = VpnState.CONNECTED
-            startForeground(NOTIF_ID, buildNotification(connecting = false))
-            startSpeedTracking()
         }
     }
 

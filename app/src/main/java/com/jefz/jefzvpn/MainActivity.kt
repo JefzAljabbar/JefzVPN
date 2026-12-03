@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.jefz.jefzvpn.core.DebugLog
 import com.jefz.jefzvpn.ui.JefzVpnApp as JefzVpnRoot
 import com.jefz.jefzvpn.vpn.JefzVpnService
 
@@ -46,7 +47,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestVpnPermissionThenConnect(serverId: String) {
-        val intent = VpnService.prepare(this)
+        DebugLog.write("requestVpnPermissionThenConnect($serverId)")
+        val intent = try {
+            VpnService.prepare(this)
+        } catch (e: Exception) {
+            DebugLog.write("VpnService.prepare() error: ${e.stackTraceToString()}")
+            return
+        }
         if (intent != null) {
             pendingServerId = serverId
             vpnPermissionLauncher.launch(intent)
@@ -56,11 +63,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVpn(serverId: String) {
-        val intent = Intent(this, JefzVpnService::class.java).apply {
-            action = JefzVpnService.ACTION_CONNECT
-            putExtra(JefzVpnService.EXTRA_SERVER_ID, serverId)
+        DebugLog.write("startVpn($serverId)")
+        try {
+            val intent = Intent(this, JefzVpnService::class.java).apply {
+                action = JefzVpnService.ACTION_CONNECT
+                putExtra(JefzVpnService.EXTRA_SERVER_ID, serverId)
+            }
+            startService(intent)
+        } catch (e: Exception) {
+            DebugLog.write("startVpn() error: ${e.stackTraceToString()}")
         }
-        startService(intent)
     }
 
     private fun stopVpn() {

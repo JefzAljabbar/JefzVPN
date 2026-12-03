@@ -2,6 +2,7 @@ package com.jefz.jefzvpn.vpn
 
 import android.content.Context
 import android.util.Log
+import com.jefz.jefzvpn.core.DebugLog
 import com.jefz.jefzvpn.core.ServerConfig
 import com.jefz.jefzvpn.core.XrayConfigBuilder
 import java.io.File
@@ -35,8 +36,8 @@ class CoreManager(private val context: Context) {
         configFile.writeText(XrayConfigBuilder.build(config))
 
         val bin = File(nativeDir, "libxray.so")
+        DebugLog.write("nativeDir=$nativeDir, libxray.so ada=${bin.exists()}")
         if (!bin.exists()) {
-            Log.e(TAG, "Binary xray-core tidak ditemukan di $nativeDir. Jalankan build via GitHub Actions.")
             return false
         }
 
@@ -47,7 +48,7 @@ class CoreManager(private val context: Context) {
                 .start()
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Gagal start xray-core", e)
+            DebugLog.write("Gagal start xray-core: ${e.stackTraceToString()}")
             false
         }
     }
@@ -62,8 +63,8 @@ class CoreManager(private val context: Context) {
      */
     fun startTun2socks(tunFd: Int, mtu: Int = 1500): Boolean {
         val bin = File(nativeDir, "libtun2socks.so")
+        DebugLog.write("libtun2socks.so ada=${bin.exists()}")
         if (!bin.exists()) {
-            Log.e(TAG, "Binary tun2socks tidak ditemukan di $nativeDir.")
             return false
         }
         return try {
@@ -78,7 +79,7 @@ class CoreManager(private val context: Context) {
                 .start()
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Gagal start tun2socks", e)
+            DebugLog.write("Gagal start tun2socks: ${e.stackTraceToString()}")
             false
         }
     }
