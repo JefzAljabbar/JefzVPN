@@ -15,9 +15,10 @@ object XrayConfigBuilder {
 
     const val SOCKS_PORT = 10808
 
-    fun build(config: ServerConfig, mux: Boolean = false, youtubeDirect: Boolean = false): String {
+    fun build(config: ServerConfig, earlyData: Boolean = false): String {
         val root = JSONObject()
-        root.put("log", JSONObject().put("loglevel", "warning"))
+        // access log dimatikan: menulis 1 baris per koneksi memakan I/O tanpa manfaat saat berjalan normal.
+        root.put("log", JSONObject().put("loglevel", "warning").put("access", "none"))
 
         // Inbound lokal yang dibaca hev-socks5-tunnel
         val inbound = JSONObject().apply {
@@ -26,15 +27,6 @@ object XrayConfigBuilder {
             put("listen", "127.0.0.1")
             put("protocol", "socks")
             put("settings", JSONObject().put("udp", true))
-            // Sniffing hanya untuk routing/log (routeOnly): alamat tujuan tetap IP asli,
-            // tapi log akan menampilkan nama domain (mis. googlevideo.com) untuk diagnosa.
-            put(
-                "sniffing",
-                JSONObject()
-                    .put("enabled", true)
-                    .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
-                    .put("routeOnly", true)
-            )
         }
         root.put("inbounds", JSONArray().put(inbound))
 
@@ -42,10 +34,7 @@ object XrayConfigBuilder {
             put("tag", "proxy")
             put("protocol", config.protocol.name.lowercase())
             put("settings", buildProtocolSettings(config))
-            put("streamSettings", buildStreamSettings(config))
-        }
-        if (mux) {
-            outbound.put("mux", JSONObject().put("enabled", true).put("concurrency", 8))
+            put("streamSettings", buildStreamSettings(config, earlyData))
         }
         val direct = JSONObject().apply {
             put("tag", "direct")
@@ -97,29 +86,6 @@ object XrayConfigBuilder {
                                 put("outboundTag", "dns-out")
                             }
                         )
-                        .also { rules ->
-                            if (youtubeDirect) {
-                                // YouTube langsung lewat jaringan asli: kecepatan penuh, tanpa masalah
-                                // IP keluar server tunnel (URL googlevideo terikat IP). QUIC YouTube
-                                // juga ikut langsung karena sniffing mengenali domainnya.
-                                rules.put(
-                                    JSONObject().apply {
-                                        put("type", "field")
-                                        put("inboundTag", JSONArray().put("socks-in"))
-                                        put(
-                                            "domain",
-                                            JSONArray()
-                                                .put("domain:googlevideo.com").put("domain:youtube.com")
-                                                .put("domain:youtu.be").put("domain:ytimg.com")
-                                                .put("domain:ggpht.com").put("domain:youtube-nocookie.com")
-                                                .put("domain:youtubei.googleapis.com")
-                                                .put("domain:ytstatic.com")
-                                        )
-                                        put("outboundTag", "direct")
-                                    }
-                                )
-                            }
-                        }
                         // QUIC (UDP 443, dipakai YouTube/Google) tidak diteruskan banyak server
                         // trojan/WS -> video macet. Diblok supaya aplikasi langsung fallback ke TCP.
                         .put(
@@ -147,7 +113,6 @@ object XrayConfigBuilder {
             }
         )
 
-        // Mux mempercepat multiplexing koneksi -> mengurangi overhead handshake berulang
         root.put(
             "policy",
             JSONObject().put(
@@ -184,7 +149,7 @@ object XrayConfigBuilder {
         }
     }
 
-    private fun buildStreamSettings(c: ServerConfig): JSONObject {
+    private fun buildStreamSettings(c: ServerConfig, earlyData: Boolean): JSONObject {
         val stream = JSONObject()
         val netName = when (c.network) {
             Network.WS -> "ws"
@@ -215,8 +180,12 @@ object XrayConfigBuilder {
             Network.WS -> stream.put(
                 "wsSettings", JSONObject().apply {
                     put("path", c.path.ifBlank { "/" })
-                    if (c.host.isNotBlank()) {
-                        put("headers", JSONObject().put("Host", c.host))
+                    if (c.host.isNotBlank()) put("host", c.host)
+                    // Early data (0-RTT): data pertama (header trojan + request awal) ikut dikirim
+                    // di handshake WebSocket, menghemat 1 round-trip per koneksi baru.
+                    if (earlyData) {
+                        put("maxEarlyData", 2048)
+                        put("earlyDataHeaderName", "Sec-WebSocket-Protocol")
                     }
                 }
             )

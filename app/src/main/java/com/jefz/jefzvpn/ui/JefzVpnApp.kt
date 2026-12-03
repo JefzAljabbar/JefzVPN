@@ -50,8 +50,6 @@ fun JefzVpnApp(
     val activeId by repository.activeServerId.collectAsState()
     val vpnState by JefzVpnService.state.collectAsState()
     val speed by JefzVpnService.speed.collectAsState()
-    val muxEnabled by appSettings.muxEnabled.collectAsState()
-    val ytDirect by appSettings.youtubeDirect.collectAsState()
     var scanServer by remember { mutableStateOf<ServerConfig?>(null) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -138,36 +136,6 @@ fun JefzVpnApp(
                 activeServerName = servers.firstOrNull { it.id == activeId }?.displayName,
                 onToggle = toggleVpn
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Mux", fontWeight = FontWeight.Bold)
-                    Text(
-                        "Hanya untuk server xray asli. Server Cloudflare Worker umumnya TIDAK mendukung Mux: kalau internet mati setelah diaktifkan, matikan lagi. Berlaku saat connect berikutnya.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Switch(checked = muxEnabled, onCheckedChange = { appSettings.setMux(it) })
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("YouTube langsung", fontWeight = FontWeight.Bold)
-                    Text(
-                        "YouTube/Google Video tidak lewat tunnel (kecepatan penuh, bebas masalah IP server). Memakai kuota jaringan asli. Berlaku saat connect berikutnya.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Switch(checked = ytDirect, onCheckedChange = { appSettings.setYoutubeDirect(it) })
-            }
 
             if (servers.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

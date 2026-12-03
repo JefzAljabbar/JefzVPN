@@ -30,9 +30,9 @@ class CoreManager(private val context: Context) {
         get() = xrayProcess?.isAlive == true
 
     /** Menulis config.json lalu menjalankan xray-core. Mengembalikan true jika berhasil start. */
-    fun startXray(config: ServerConfig, mux: Boolean = false, youtubeDirect: Boolean = false): Boolean {
+    fun startXray(config: ServerConfig, earlyData: Boolean = false): Boolean {
         val configFile = File(context.filesDir, "xray_config.json")
-        configFile.writeText(XrayConfigBuilder.build(config, mux, youtubeDirect))
+        configFile.writeText(XrayConfigBuilder.build(config, earlyData))
 
         val bin = File(nativeDir, "libxray.so")
         DebugLog.write("nativeDir=$nativeDir, libxray.so ada=${bin.exists()}")
@@ -78,9 +78,9 @@ class CoreManager(private val context: Context) {
                   udp: 'udp'
                 misc:
                   task-stack-size: 81920
-                  tcp-buffer-size: 131072
-                  connect-timeout: 5000
-                  read-write-timeout: 60000
+                  tcp-buffer-size: 262144
+                  connect-timeout: 8000
+                  read-write-timeout: 300000
                   log-file: ${hevLog.absolutePath}
                   log-level: warn
                 """.trimIndent() + "\n"
@@ -93,6 +93,17 @@ class CoreManager(private val context: Context) {
             DebugLog.write("Gagal start hev-socks5-tunnel: ${e.stackTraceToString()}")
             false
         }
+    }
+
+    /** Mulai ulang xray saja (TUN/hev tetap jalan; hev menyambung ke SOCKS secara lazy per koneksi). */
+    fun restartXray(config: ServerConfig, earlyData: Boolean): Boolean {
+        xrayProcess?.destroyForcibly()
+        try {
+            xrayProcess?.waitFor()
+        } catch (_: Exception) {
+        }
+        xrayProcess = null
+        return startXray(config, earlyData)
     }
 
     fun xrayAlive(): Boolean = xrayProcess?.isAlive == true

@@ -89,10 +89,10 @@ class JefzVpnService : VpnService() {
             try {
                 DebugLog.write("startXray...")
                 val settings = (application as JefzVpnApp).appSettings
-                val mux = settings.muxEnabled.value
-                val ytDirect = settings.youtubeDirect.value
-                DebugLog.write("mux=$mux youtubeDirect=$ytDirect")
-                val xrayOk = coreManager.startXray(config, mux, ytDirect)
+                val earlyData = config.network == com.jefz.jefzvpn.core.Network.WS &&
+                    !settings.isEarlyDataBroken(config.id)
+                DebugLog.write("earlyData=$earlyData")
+                val xrayOk = coreManager.startXray(config, earlyData)
                 DebugLog.write("startXray hasil=$xrayOk")
                 if (!xrayOk) {
                     state.value = VpnState.ERROR
@@ -159,7 +159,20 @@ class JefzVpnService : VpnService() {
                 diagJob = scope.launch {
                     delay(2500)
                     DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()}")
-                    DebugLog.write("DIAG tes SOCKS->server: ${coreManager.socksSelfTest()}")
+                    var socks = coreManager.socksSelfTest()
+                    DebugLog.write("DIAG tes SOCKS->server: $socks")
+                    if (earlyData && !socks.startsWith("OK")) {
+                        // Server mungkin tidak mendukung early data: coba ulang tanpa itu.
+                        DebugLog.write("DIAG early data diduga gagal, xray dimulai ulang tanpa early data")
+                        coreManager.restartXray(config, false)
+                        delay(1500)
+                        socks = coreManager.socksSelfTest()
+                        DebugLog.write("DIAG tes ulang tanpa early data: $socks")
+                        if (socks.startsWith("OK")) {
+                            settings.setEarlyDataBroken(config.id, true)
+                            DebugLog.write("DIAG early data dimatikan permanen untuk server ini")
+                        }
+                    }
                     DebugLog.write("DIAG tes DNS via xray: ${coreManager.dnsSelfTest()}")
                     delay(20000)
                     DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()} (T+20s)")

@@ -16,22 +16,11 @@ class AppSettingsRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("jefzvpn_prefs", Context.MODE_PRIVATE)
 
-    /** Mux xray (multiplex banyak koneksi dalam 1 tunnel). Default mati. Berlaku saat connect berikutnya. */
-    private val _muxEnabled = MutableStateFlow(prefs.getBoolean("mux", false))
-    val muxEnabled: StateFlow<Boolean> = _muxEnabled
+    /** Early data (WS 0-RTT) pernah gagal untuk server ini -> jangan dipakai lagi. */
+    fun isEarlyDataBroken(serverId: String): Boolean = prefs.getBoolean("ed_broken_$serverId", false)
 
-    fun setMux(enabled: Boolean) {
-        _muxEnabled.value = enabled
-        prefs.edit().putBoolean("mux", enabled).apply()
-    }
-
-    /** YouTube/Google Video lewat jaringan langsung (tanpa tunnel). Default mati. */
-    private val _youtubeDirect = MutableStateFlow(prefs.getBoolean("yt_direct", false))
-    val youtubeDirect: StateFlow<Boolean> = _youtubeDirect
-
-    fun setYoutubeDirect(enabled: Boolean) {
-        _youtubeDirect.value = enabled
-        prefs.edit().putBoolean("yt_direct", enabled).apply()
+    fun setEarlyDataBroken(serverId: String, broken: Boolean) {
+        prefs.edit().putBoolean("ed_broken_$serverId", broken).apply()
     }
 
     private val file = File(context.filesDir, "excluded_apps.json")

@@ -49,5 +49,4 @@ scripts/  -> dipakai CI: build core dari source (build_core.sh) & update README
 ```
 
 ## Changelog
-- **v1.0.2** (2026-12-03) — Build otomatis dari commit 3ad17d9
 - **v1.0.0** — Rilis awal (scaffold).
