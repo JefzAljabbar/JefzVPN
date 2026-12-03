@@ -25,6 +25,15 @@ class AppSettingsRepository(context: Context) {
         prefs.edit().putBoolean("mux", enabled).apply()
     }
 
+    /** YouTube/Google Video lewat jaringan langsung (tanpa tunnel). Default mati. */
+    private val _youtubeDirect = MutableStateFlow(prefs.getBoolean("yt_direct", false))
+    val youtubeDirect: StateFlow<Boolean> = _youtubeDirect
+
+    fun setYoutubeDirect(enabled: Boolean) {
+        _youtubeDirect.value = enabled
+        prefs.edit().putBoolean("yt_direct", enabled).apply()
+    }
+
     private val file = File(context.filesDir, "excluded_apps.json")
     private val gson = Gson()
 

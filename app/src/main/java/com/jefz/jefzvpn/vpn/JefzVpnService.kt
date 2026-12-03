@@ -88,9 +88,11 @@ class JefzVpnService : VpnService() {
         scope.launch {
             try {
                 DebugLog.write("startXray...")
-                val mux = (application as JefzVpnApp).appSettings.muxEnabled.value
-                DebugLog.write("mux=$mux")
-                val xrayOk = coreManager.startXray(config, mux)
+                val settings = (application as JefzVpnApp).appSettings
+                val mux = settings.muxEnabled.value
+                val ytDirect = settings.youtubeDirect.value
+                DebugLog.write("mux=$mux youtubeDirect=$ytDirect")
+                val xrayOk = coreManager.startXray(config, mux, ytDirect)
                 DebugLog.write("startXray hasil=$xrayOk")
                 if (!xrayOk) {
                     state.value = VpnState.ERROR

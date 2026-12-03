@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -50,6 +51,8 @@ fun JefzVpnApp(
     val vpnState by JefzVpnService.state.collectAsState()
     val speed by JefzVpnService.speed.collectAsState()
     val muxEnabled by appSettings.muxEnabled.collectAsState()
+    val ytDirect by appSettings.youtubeDirect.collectAsState()
+    var scanServer by remember { mutableStateOf<ServerConfig?>(null) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -144,11 +147,26 @@ fun JefzVpnApp(
                 Column(Modifier.weight(1f)) {
                     Text("Mux", fontWeight = FontWeight.Bold)
                     Text(
-                        "Gabung banyak koneksi dalam 1 tunnel. Cepat untuk browsing banyak koneksi kecil, bisa lebih lambat untuk unduhan besar. Berlaku saat connect berikutnya.",
+                        "Hanya untuk server xray asli. Server Cloudflare Worker umumnya TIDAK mendukung Mux: kalau internet mati setelah diaktifkan, matikan lagi. Berlaku saat connect berikutnya.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 Switch(checked = muxEnabled, onCheckedChange = { appSettings.setMux(it) })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("YouTube langsung", fontWeight = FontWeight.Bold)
+                    Text(
+                        "YouTube/Google Video tidak lewat tunnel (kecepatan penuh, bebas masalah IP server). Memakai kuota jaringan asli. Berlaku saat connect berikutnya.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(checked = ytDirect, onCheckedChange = { appSettings.setYoutubeDirect(it) })
             }
 
             if (servers.isEmpty()) {
@@ -166,6 +184,7 @@ fun JefzVpnApp(
                             onDelete = { repository.remove(server.id) },
                             onEdit = { editingServer = server; showAddSheet = true },
                             onRetestPing = { testPing(server) },
+                            onScan = { scanServer = server },
                             onCopy = {
                                 clipboard.setText(AnnotatedString(ConfigParser.toLink(server)))
                                 Toast.makeText(context, "Link \"${server.displayName}\" disalin", Toast.LENGTH_SHORT).show()
@@ -190,6 +209,17 @@ fun JefzVpnApp(
         containerColor = if (running) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
     )
+    }
+
+    scanServer?.let { sv ->
+        CleanIpDialog(
+            server = sv,
+            onApply = { ip ->
+                repository.update(sv.copy(address = ip))
+                Toast.makeText(context, "IP diganti ke $ip", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { scanServer = null }
+        )
     }
 
     if (showAddSheet) {
@@ -272,8 +302,10 @@ private fun ServerRow(
     onDelete: () -> Unit,
     onEdit: () -> Unit,
     onRetestPing: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onScan: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     val pingLabel = when {
         pingMs == null -> "…"
         pingMs < 0 -> "timeout"
@@ -300,9 +332,25 @@ private fun ServerRow(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.clickable(onClick = onRetestPing)
                 )
-                IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = "Salin link") }
                 IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
-                IconButton(onClick = onDelete) { Text("✕") }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Salin link") },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                            onClick = { menuOpen = false; onCopy() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Cari IP tercepat") },
+                            onClick = { menuOpen = false; onScan() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Hapus") },
+                            onClick = { menuOpen = false; onDelete() }
+                        )
+                    }
+                }
             }
         },
         modifier = Modifier.clickable(onClick = onSelect)

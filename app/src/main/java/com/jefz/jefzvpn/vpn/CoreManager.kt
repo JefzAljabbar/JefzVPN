@@ -30,9 +30,9 @@ class CoreManager(private val context: Context) {
         get() = xrayProcess?.isAlive == true
 
     /** Menulis config.json lalu menjalankan xray-core. Mengembalikan true jika berhasil start. */
-    fun startXray(config: ServerConfig, mux: Boolean = false): Boolean {
+    fun startXray(config: ServerConfig, mux: Boolean = false, youtubeDirect: Boolean = false): Boolean {
         val configFile = File(context.filesDir, "xray_config.json")
-        configFile.writeText(XrayConfigBuilder.build(config, mux))
+        configFile.writeText(XrayConfigBuilder.build(config, mux, youtubeDirect))
 
         val bin = File(nativeDir, "libxray.so")
         DebugLog.write("nativeDir=$nativeDir, libxray.so ada=${bin.exists()}")
