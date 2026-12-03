@@ -5,3 +5,4 @@
 # JNI hev-socks5-tunnel: nama kelas harus tetap (RegisterNatives)
 -keep class hev.htproxy.TProxyService { *; }
 -keep class hev.htproxy.TProxyService$Companion { *; }
+-keepclasseswithmembers class * { native <methods>; }
