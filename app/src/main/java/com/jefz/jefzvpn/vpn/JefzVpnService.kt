@@ -134,8 +134,11 @@ class JefzVpnService : VpnService() {
                 // memakai fd TUN ini lewat "-device fd://<fd>".
                 try {
                     android.system.Os.fcntlInt(tunInterface!!.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
-                } catch (e: Exception) {
-                    DebugLog.write("Gagal clear CLOEXEC: ${e.message}")
+                } catch (e: Throwable) {
+                    // NoSuchMethodError dkk adalah Error, bukan Exception -> harus ditangkap terpisah
+                    // supaya tidak lolos dan crash app. Kalau gagal, tun2socks mungkin tidak bisa
+                    // warisi fd, tapi app tetap hidup.
+                    DebugLog.write("Gagal clear CLOEXEC (${e.javaClass.simpleName}): ${e.message}")
                 }
 
                 DebugLog.write("startTun2socks fd=$fd...")
@@ -151,7 +154,7 @@ class JefzVpnService : VpnService() {
                 startForeground(NOTIF_ID, buildNotification(connecting = false))
                 startSpeedTracking()
                 DebugLog.write("CONNECTED")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 DebugLog.write("ERROR saat connect(): ${e.stackTraceToString()}")
                 state.value = VpnState.ERROR
                 stopSelf()
