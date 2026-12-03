@@ -4,7 +4,7 @@
 # - Xray-core: pure Go, di-cross-compile lewat "go build" (CGO_ENABLED=0), dijalankan
 #   sebagai proses terpisah (libxray.so).
 # - hev-socks5-tunnel: C + lwIP, dibuild dengan Android NDK (ndk-build) sebagai shared
-#   library JNI (libhev-socks5-tunnel.so) dan berjalan DI DALAM proses app, sehingga fd
+#   library JNI (libhev-socks5-tunnel.so + wrapper libjefztun.so) dan berjalan DI DALAM proses app, sehingga fd
 #   TUN dari VpnService dipakai langsung (tanpa fork/exec yang menutup fd).
 #
 # Hasil: app/src/main/jniLibs/<abi>/libxray.so dan libhev-socks5-tunnel.so
@@ -65,6 +65,10 @@ mv "$WORK_DIR/hev-socks5-tunnel" "$HEV_BUILD/jni/hev-socks5-tunnel"
 cat > "$HEV_BUILD/jni/Android.mk" <<'MK'
 include $(call all-subdir-makefiles)
 MK
+mkdir -p "$HEV_BUILD/jni/jefztun"
+cp "$ROOT_DIR/scripts/native/jefztun.c" "$ROOT_DIR/scripts/native/Android.mk" "$HEV_BUILD/jni/jefztun/"
+echo ">> Cek API hev-socks5-tunnel"
+grep -rn "hev_socks5_tunnel_main_from_file\|hev_socks5_tunnel_quit" "$HEV_BUILD/jni/hev-socks5-tunnel/src" --include=*.h || true
 cat > "$HEV_BUILD/jni/Application.mk" <<'MK'
 APP_OPTIM := release
 APP_PLATFORM := android-24
@@ -80,7 +84,8 @@ echo ">> Build hev-socks5-tunnel (ndk-build)"
     NDK_APPLICATION_MK=jni/Application.mk -j"$(nproc)"
 )
 mkdir -p "$JNI_DIR/arm64-v8a"
-cp "$HEV_BUILD/libs/arm64-v8a/libhev-socks5-tunnel.so" "$JNI_DIR/arm64-v8a/"
+ls -la "$HEV_BUILD/libs/arm64-v8a/"
+cp "$HEV_BUILD/libs/arm64-v8a/libhev-socks5-tunnel.so" "$HEV_BUILD/libs/arm64-v8a/libjefztun.so" "$JNI_DIR/arm64-v8a/"
 
 rm -rf "$WORK_DIR"
 echo ">> Selesai. Xray + hev-socks5-tunnel siap dipaketkan ke APK."
