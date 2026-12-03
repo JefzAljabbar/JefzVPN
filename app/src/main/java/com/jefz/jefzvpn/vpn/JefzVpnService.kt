@@ -154,8 +154,11 @@ class JefzVpnService : VpnService() {
                     delay(2500)
                     DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()}")
                     DebugLog.write("DIAG tes SOCKS->server: ${coreManager.socksSelfTest()}")
-                    val tail = coreManager.xrayLogTail()
-                    if (tail.isNotBlank()) DebugLog.write("DIAG xray.log:\n$tail")
+                    DebugLog.write("DIAG tes DNS via xray: ${coreManager.dnsSelfTest()}")
+                    delay(20000)
+                    DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()} (T+20s)")
+                    DebugLog.write("DIAG xray.log:\n${coreManager.xrayLogTail(25)}")
+                    DebugLog.write("DIAG hev.log:\n${coreManager.hevLogTail(30)}")
                 }
             } catch (e: Throwable) {
                 DebugLog.write("ERROR saat connect(): ${e.stackTraceToString()}")

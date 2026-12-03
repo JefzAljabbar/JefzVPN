@@ -60,6 +60,8 @@ class CoreManager(private val context: Context) {
      */
     fun startTun(tunFd: Int, mtu: Int = 1500): Boolean {
         return try {
+            val hevLog = File(context.filesDir, "hev.log")
+            hevLog.delete()
             val cfg = File(context.filesDir, "hev_tunnel.yml")
             cfg.writeText(
                 """
@@ -74,8 +76,8 @@ class CoreManager(private val context: Context) {
                   tcp-buffer-size: 65536
                   connect-timeout: 5000
                   read-write-timeout: 60000
-                  log-file: stderr
-                  log-level: warn
+                  log-file: ${hevLog.absolutePath}
+                  log-level: info
                 """.trimIndent() + "\n"
             )
             val rc = NativeTun.start(cfg.absolutePath, tunFd)
@@ -90,10 +92,60 @@ class CoreManager(private val context: Context) {
 
     fun xrayAlive(): Boolean = xrayProcess?.isAlive == true
 
-    fun xrayLogTail(n: Int = 15): String = try {
-        File(context.filesDir, "xray.log").readLines().takeLast(n).joinToString("\n")
+    fun xrayLogTail(n: Int = 15): String = tail("xray.log", n)
+
+    fun hevLogTail(n: Int = 25): String = tail("hev.log", n)
+
+    private fun tail(name: String, n: Int): String = try {
+        File(context.filesDir, name).readLines().takeLast(n).joinToString("\n")
     } catch (e: Exception) {
         ""
+    }
+
+    /**
+     * Tes DNS lewat SOCKS5 UDP ASSOCIATE ke xray (tanpa hev/TUN): kirim query A example.com
+     * ke 1.1.1.1:53. Mengecek apakah jalur dns-out (DNS lewat TCP di tunnel) menjawab.
+     */
+    fun dnsSelfTest(): String {
+        val t0 = System.nanoTime()
+        return try {
+            java.net.Socket().use { tcp ->
+                tcp.connect(java.net.InetSocketAddress("127.0.0.1", XrayConfigBuilder.SOCKS_PORT), 2000)
+                tcp.soTimeout = 5000
+                val o = tcp.getOutputStream()
+                val i = tcp.getInputStream()
+                o.write(byteArrayOf(5, 1, 0)); o.flush()
+                readFully(i, ByteArray(2))
+                o.write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0)); o.flush()
+                val r = ByteArray(10)
+                readFully(i, r)
+                if (r[1].toInt() != 0) return "UDP ASSOCIATE ditolak rep=${r[1]}"
+                val port = ((r[8].toInt() and 0xFF) shl 8) or (r[9].toInt() and 0xFF)
+                val q = byteArrayOf(
+                    0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    7, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(),
+                    'p'.code.toByte(), 'l'.code.toByte(), 'e'.code.toByte(),
+                    3, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0,
+                    0x00, 0x01, 0x00, 0x01
+                )
+                val hdr = byteArrayOf(0, 0, 0, 1, 1, 1, 1, 1, 0, 53)
+                val pkt = hdr + q
+                java.net.DatagramSocket().use { u ->
+                    u.soTimeout = 5000
+                    val to = java.net.InetAddress.getByName("127.0.0.1")
+                    u.send(java.net.DatagramPacket(pkt, pkt.size, to, port))
+                    val buf = ByteArray(1500)
+                    val resp = java.net.DatagramPacket(buf, buf.size)
+                    u.receive(resp)
+                    val d = resp.length - 10
+                    val rcode = buf[10 + 3].toInt() and 0x0F
+                    val an = ((buf[10 + 6].toInt() and 0xFF) shl 8) or (buf[10 + 7].toInt() and 0xFF)
+                    "OK rcode=$rcode jawaban=$an (${d}B) ${(System.nanoTime() - t0) / 1_000_000} ms"
+                }
+            }
+        } catch (e: Exception) {
+            "GAGAL ${e.javaClass.simpleName}: ${e.message}"
+        }
     }
 
     private fun readFully(i: java.io.InputStream, b: ByteArray) {
