@@ -45,7 +45,7 @@ for abi in "${!GOARCH_MAP[@]}"; do
     export GOOS=android GOARCH="$arch" CGO_ENABLED=0
     [ "$arch" = "arm" ] && export GOARM=7
     go build -o "$JNI_DIR/$abi/libxray.so" -trimpath -buildvcs=false \
-      -ldflags="-s -w -buildid=" -v ./main
+      -ldflags="-s -w -buildid= -checklinkname=0" -v ./main
   )
 
   echo ">> Build tun2socks untuk $abi (GOARCH=$arch)"
