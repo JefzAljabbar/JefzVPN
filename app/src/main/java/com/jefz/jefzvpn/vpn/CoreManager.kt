@@ -42,6 +42,11 @@ class CoreManager(private val context: Context) {
 
         return try {
             xrayProcess = ProcessBuilder(bin.absolutePath, "run", "-c", configFile.absolutePath)
+                .apply {
+                    // GC Go lebih jarang (CPU turun, throughput naik) dengan batas memori aman.
+                    environment()["GOGC"] = "200"
+                    environment()["GOMEMLIMIT"] = "400MiB"
+                }
                 .directory(context.filesDir)
                 .redirectErrorStream(true)
                 // Ke file (bukan pipe): tidak bisa macet saat penuh, dan bisa dibaca untuk diagnosa.
@@ -73,11 +78,11 @@ class CoreManager(private val context: Context) {
                   udp: 'udp'
                 misc:
                   task-stack-size: 81920
-                  tcp-buffer-size: 65536
+                  tcp-buffer-size: 131072
                   connect-timeout: 5000
                   read-write-timeout: 60000
                   log-file: ${hevLog.absolutePath}
-                  log-level: info
+                  log-level: warn
                 """.trimIndent() + "\n"
             )
             val rc = NativeTun.start(cfg.absolutePath, tunFd)

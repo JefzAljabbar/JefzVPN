@@ -60,23 +60,52 @@ object XrayConfigBuilder {
         root.put(
             "dns",
             JSONObject().put("servers", dnsServers).put("queryStrategy", "UseIPv4")
+                .put("enableParallelQuery", true)
         )
-        root.put("outbounds", JSONArray().put(outbound).put(direct).put(dnsOut))
+        val block = JSONObject().apply {
+            put("tag", "block")
+            put("protocol", "blackhole")
+        }
+        root.put("outbounds", JSONArray().put(outbound).put(direct).put(dnsOut).put(block))
         root.put(
             "routing",
             JSONObject().apply {
                 put("domainStrategy", "AsIs")
                 put(
                     "rules",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("type", "field")
-                            put("inboundTag", JSONArray().put("socks-in"))
-                            put("network", "udp")
-                            put("port", "53")
-                            put("outboundTag", "dns-out")
-                        }
-                    )
+                    JSONArray()
+                        .put(
+                            JSONObject().apply {
+                                put("type", "field")
+                                put("inboundTag", JSONArray().put("socks-in"))
+                                put("network", "udp")
+                                put("port", "53")
+                                put("outboundTag", "dns-out")
+                            }
+                        )
+                        // QUIC (UDP 443, dipakai YouTube/Google) tidak diteruskan banyak server
+                        // trojan/WS -> video macet. Diblok supaya aplikasi langsung fallback ke TCP.
+                        .put(
+                            JSONObject().apply {
+                                put("type", "field")
+                                put("inboundTag", JSONArray().put("socks-in"))
+                                put("network", "udp")
+                                put("port", "443")
+                                put("outboundTag", "block")
+                            }
+                        )
+                        // Jaringan lokal (LAN) tidak perlu lewat tunnel.
+                        .put(
+                            JSONObject().apply {
+                                put("type", "field")
+                                put(
+                                    "ip",
+                                    JSONArray().put("10.0.0.0/8").put("172.16.0.0/12")
+                                        .put("192.168.0.0/16").put("127.0.0.0/8").put("169.254.0.0/16")
+                                )
+                                put("outboundTag", "direct")
+                            }
+                        )
                 )
             }
         )
