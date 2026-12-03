@@ -15,11 +15,13 @@ import java.util.UUID
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddServerSheet(
+    editing: ServerConfig? = null,
     onDismiss: () -> Unit,
     onPasteLink: (String) -> Unit,
     onManualSave: (ServerConfig) -> Unit
 ) {
-    var tabIndex by remember { mutableStateOf(0) }
+    // Kalau sedang edit, langsung buka tab Manual (link share tidak relevan untuk edit)
+    var tabIndex by remember { mutableStateOf(if (editing != null) 1 else 0) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -27,16 +29,21 @@ fun AddServerSheet(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            TabRow(selectedTabIndex = tabIndex) {
-                Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Paste Link") })
-                Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Manual") })
+            if (editing == null) {
+                TabRow(selectedTabIndex = tabIndex) {
+                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Paste Link") })
+                    Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Manual") })
+                }
+                Spacer(Modifier.height(16.dp))
+            } else {
+                Text("Edit Server", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(16.dp))
             }
-            Spacer(Modifier.height(16.dp))
 
             if (tabIndex == 0) {
                 PasteLinkForm(onPasteLink)
             } else {
-                ManualForm(onManualSave)
+                ManualForm(editing = editing, onSave = onManualSave)
             }
         }
     }
@@ -61,17 +68,17 @@ private fun PasteLinkForm(onPasteLink: (String) -> Unit) {
 }
 
 @Composable
-private fun ManualForm(onManualSave: (ServerConfig) -> Unit) {
-    var remark by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("443") }
-    var uuidOrPass by remember { mutableStateOf("") }
-    var protocol by remember { mutableStateOf(Protocol.VLESS) }
-    var network by remember { mutableStateOf(Network.WS) }
-    var path by remember { mutableStateOf("/") }
-    var host by remember { mutableStateOf("") }
-    var sni by remember { mutableStateOf("") }
-    var tls by remember { mutableStateOf(true) }
+private fun ManualForm(editing: ServerConfig?, onSave: (ServerConfig) -> Unit) {
+    var remark by remember { mutableStateOf(editing?.remark ?: "") }
+    var address by remember { mutableStateOf(editing?.address ?: "") }
+    var port by remember { mutableStateOf(editing?.port?.toString() ?: "443") }
+    var uuidOrPass by remember { mutableStateOf(editing?.uuidOrPassword ?: "") }
+    var protocol by remember { mutableStateOf(editing?.protocol ?: Protocol.VLESS) }
+    var network by remember { mutableStateOf(editing?.network ?: Network.WS) }
+    var path by remember { mutableStateOf(editing?.path ?: "/") }
+    var host by remember { mutableStateOf(editing?.host ?: "") }
+    var sni by remember { mutableStateOf(editing?.sni ?: "") }
+    var tls by remember { mutableStateOf(editing?.tls ?: true) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(remark, { remark = it }, label = { Text("Nama (opsional)") }, modifier = Modifier.fillMaxWidth())
@@ -104,9 +111,9 @@ private fun ManualForm(onManualSave: (ServerConfig) -> Unit) {
 
         Button(
             onClick = {
-                onManualSave(
+                onSave(
                     ServerConfig(
-                        id = UUID.randomUUID().toString(),
+                        id = editing?.id ?: UUID.randomUUID().toString(),
                         remark = remark,
                         protocol = protocol,
                         address = address,
@@ -123,7 +130,7 @@ private fun ManualForm(onManualSave: (ServerConfig) -> Unit) {
             enabled = address.isNotBlank() && uuidOrPass.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Simpan Server")
+            Text(if (editing != null) "Update Server" else "Simpan Server")
         }
     }
 }

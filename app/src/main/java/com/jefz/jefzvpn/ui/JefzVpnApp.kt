@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -42,6 +43,7 @@ fun JefzVpnApp(
     val speed by JefzVpnService.speed.collectAsState()
 
     var showAddSheet by remember { mutableStateOf(false) }
+    var editingServer by remember { mutableStateOf<ServerConfig?>(null) }
     var showExcludeSheet by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     // id server -> ping ms (null = belum dites, -1 = gagal)
@@ -127,6 +129,7 @@ fun JefzVpnApp(
                             pingMs = pingResults[server.id],
                             onSelect = { repository.setActive(server.id) },
                             onDelete = { repository.remove(server.id) },
+                            onEdit = { editingServer = server; showAddSheet = true },
                             onRetestPing = { testPing(server) }
                         )
                     }
@@ -137,13 +140,18 @@ fun JefzVpnApp(
 
     if (showAddSheet) {
         AddServerSheet(
-            onDismiss = { showAddSheet = false },
+            editing = editingServer,
+            onDismiss = { showAddSheet = false; editingServer = null },
             onPasteLink = { link ->
                 runCatching { ConfigParser.parse(link) }
                     .onSuccess { repository.add(it); showAddSheet = false }
                     .onFailure { errorText = "Link tidak valid: ${it.message}" }
             },
-            onManualSave = { config -> repository.add(config); showAddSheet = false }
+            onManualSave = { config ->
+                if (editingServer != null) repository.update(config) else repository.add(config)
+                showAddSheet = false
+                editingServer = null
+            }
         )
     }
 
@@ -208,6 +216,7 @@ private fun ServerRow(
     pingMs: Int?,
     onSelect: () -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit,
     onRetestPing: () -> Unit
 ) {
     val pingLabel = when {
@@ -236,6 +245,7 @@ private fun ServerRow(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.clickable(onClick = onRetestPing)
                 )
+                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
                 IconButton(onClick = onDelete) { Text("✕") }
             }
         },

@@ -62,7 +62,14 @@ class JefzVpnService : VpnService() {
                 val config = (application as JefzVpnApp).repository.servers.value
                     .firstOrNull { it.id == serverId }
                 if (config != null) {
-                    startForeground(NOTIF_ID, buildNotification(connecting = true))
+                    try {
+                        startForeground(NOTIF_ID, buildNotification(connecting = true))
+                    } catch (e: Exception) {
+                        Log.e("JefzVPN", "startForeground gagal", e)
+                        state.value = VpnState.ERROR
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     connect(config)
                 } else {
                     stopSelf()
