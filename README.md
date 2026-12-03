@@ -27,9 +27,11 @@ dibuat untuk dipakai dengan server milik sendiri. Fokus utama: performa jaringan
 > menandatangani APK atas nama JefzVPN. Kalau nanti mau lebih aman, keystore ini
 > bisa dipindah ke GitHub Secrets — tinggal bilang saja.
 
-> Catatan: workflow mengunduh binary resmi Xray-core dan tun2socks saat build
-> (`scripts/download_core.sh`). Cek nama/versi asset di sana sebelum build pertama,
-> karena nama file rilis upstream bisa berubah dari waktu ke waktu.
+> Catatan: Xray-core dan tun2socks (keduanya pure Go) di-**compile langsung dari
+> source** saat build CI (`scripts/build_core.sh`), bukan diunduh sebagai binary
+> jadi — karena kedua proyek itu tidak merilis binary Android yang predictable
+> namanya. Kalau mau pin ke versi tertentu, ubah `XRAY_TAG` / `TUN2SOCKS_TAG` di
+> awal script tersebut.
 
 ## Struktur proyek
 ```
@@ -38,7 +40,7 @@ app/src/main/java/com/jefz/jefzvpn/
   vpn/    -> VpnService + pengelola proses native (CoreManager)
   data/   -> penyimpanan daftar server
   ui/     -> UI Compose
-scripts/  -> dipakai CI: unduh core & update README
+scripts/  -> dipakai CI: build core dari source (build_core.sh) & update README
 ```
 
 ## Changelog

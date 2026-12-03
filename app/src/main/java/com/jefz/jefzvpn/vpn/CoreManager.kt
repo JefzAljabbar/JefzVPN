@@ -53,9 +53,12 @@ class CoreManager(private val context: Context) {
     }
 
     /**
-     * Menjalankan tun2socks, menerima fd TUN dari VpnService, meneruskan semua trafik
-     * ke SOCKS5 lokal milik xray-core. [tunFd] adalah file descriptor numerik dari
-     * ParcelFileDescriptor hasil VpnService.Builder.establish().
+     * Menjalankan tun2socks (xjasonlyu/tun2socks), menerima fd TUN dari VpnService
+     * lewat driver "fd://", lalu meneruskan semua trafik ke SOCKS5 lokal milik xray-core.
+     * Tidak perlu konfigurasi IP interface manual -- tun2socks baca/tulis paket IP
+     * mentah langsung dari fd via gVisor netstack userspace.
+     * [tunFd] adalah file descriptor numerik dari ParcelFileDescriptor hasil
+     * VpnService.Builder.establish().
      */
     fun startTun2socks(tunFd: Int, mtu: Int = 1500): Boolean {
         val bin = File(nativeDir, "libtun2socks.so")
@@ -66,14 +69,10 @@ class CoreManager(private val context: Context) {
         return try {
             tun2socksProcess = ProcessBuilder(
                 bin.absolutePath,
-                "--netif-ipaddr", "10.10.10.2",
-                "--netif-netmask", "255.255.255.0",
-                "--socks-server-addr", "127.0.0.1:${XrayConfigBuilder.SOCKS_PORT}",
-                "--tunfd", tunFd.toString(),
-                "--tunmtu", mtu.toString(),
-                "--sock-path", File(context.filesDir, "sock_path").absolutePath,
-                "--enable-udprelay",
-                "--loglevel", "warning"
+                "-device", "fd://$tunFd",
+                "-proxy", "socks5://127.0.0.1:${XrayConfigBuilder.SOCKS_PORT}",
+                "-mtu", mtu.toString(),
+                "-loglevel", "warning"
             ).directory(context.filesDir)
                 .redirectErrorStream(true)
                 .start()

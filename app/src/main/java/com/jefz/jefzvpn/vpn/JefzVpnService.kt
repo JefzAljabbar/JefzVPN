@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.TrafficStats
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.jefz.jefzvpn.JefzVpnApp
 import com.jefz.jefzvpn.MainActivity
@@ -110,6 +111,15 @@ class JefzVpnService : VpnService() {
                 state.value = VpnState.ERROR
                 stopSelf()
                 return@launch
+            }
+
+            // Secara default fd punya flag CLOEXEC (ditutup otomatis saat exec proses baru).
+            // Harus dibersihkan supaya tun2socks (proses terpisah) tetap bisa mewarisi &
+            // memakai fd TUN ini lewat "-device fd://<fd>".
+            try {
+                android.system.Os.fcntlInt(tunInterface!!.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
+            } catch (e: Exception) {
+                Log.e("JefzVPN", "Gagal clear CLOEXEC pada fd TUN", e)
             }
 
             val tunOk = coreManager.startTun2socks(fd)

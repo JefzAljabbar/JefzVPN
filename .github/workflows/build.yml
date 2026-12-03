@@ -34,10 +34,15 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Download native core (xray-core + tun2socks)
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Build native core from source (xray-core + tun2socks)
         run: |
-          chmod +x scripts/download_core.sh
-          ./scripts/download_core.sh
+          chmod +x scripts/build_core.sh
+          ./scripts/build_core.sh
 
       - name: Bump versionCode (tetap, agar update tanpa uninstall)
         id: bump
