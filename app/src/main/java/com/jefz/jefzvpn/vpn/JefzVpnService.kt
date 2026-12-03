@@ -129,20 +129,26 @@ class JefzVpnService : VpnService() {
                     return@launch
                 }
 
-                // Secara default fd punya flag CLOEXEC (ditutup otomatis saat exec proses baru).
-                // Harus dibersihkan supaya tun2socks (proses terpisah) tetap bisa mewarisi &
-                // memakai fd TUN ini lewat "-device fd://<fd>".
-                try {
-                    android.system.Os.fcntlInt(tunInterface!!.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
+                // fd dari establish() biasanya punya flag CLOEXEC (ditutup otomatis saat proses
+                // anak di-exec), jadi tidak bisa langsung dipakai tun2socks (proses terpisah).
+                // Duplikasi lewat /proc/self/fd/ menghasilkan fd baru TANPA CLOEXEC, yang bisa
+                // diwariskan ke child process -- ini teknik yang sama dipakai Shadowsocks-Android.
+                val passFd: Int = try {
+                    val dup = android.system.Os.open(
+                        "/proc/self/fd/$fd",
+                        android.system.OsConstants.O_RDWR,
+                        0
+                    )
+                    val raw = dup.getInt$()
+                    DebugLog.write("Duplikasi fd TUN berhasil: $fd -> $raw")
+                    raw
                 } catch (e: Throwable) {
-                    // NoSuchMethodError dkk adalah Error, bukan Exception -> harus ditangkap terpisah
-                    // supaya tidak lolos dan crash app. Kalau gagal, tun2socks mungkin tidak bisa
-                    // warisi fd, tapi app tetap hidup.
-                    DebugLog.write("Gagal clear CLOEXEC (${e.javaClass.simpleName}): ${e.message}")
+                    DebugLog.write("Gagal duplikasi fd TUN (${e.javaClass.simpleName}): ${e.message}, pakai fd asli")
+                    fd
                 }
 
-                DebugLog.write("startTun2socks fd=$fd...")
-                val tunOk = coreManager.startTun2socks(fd)
+                DebugLog.write("startTun2socks fd=$passFd...")
+                val tunOk = coreManager.startTun2socks(passFd)
                 DebugLog.write("startTun2socks hasil=$tunOk")
                 if (!tunOk) {
                     state.value = VpnState.ERROR
