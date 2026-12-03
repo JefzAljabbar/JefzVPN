@@ -1,0 +1,243 @@
+package com.jefz.jefzvpn.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.jefz.jefzvpn.core.ConfigParser
+import com.jefz.jefzvpn.core.PingTester
+import com.jefz.jefzvpn.core.ServerConfig
+import com.jefz.jefzvpn.data.AppSettingsRepository
+import com.jefz.jefzvpn.data.ConfigRepository
+import com.jefz.jefzvpn.vpn.SpeedStats
+import com.jefz.jefzvpn.vpn.VpnState
+import com.jefz.jefzvpn.vpn.JefzVpnService
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.launch
+
+@Composable
+fun JefzVpnApp(
+    repository: ConfigRepository,
+    appSettings: AppSettingsRepository,
+    incomingLink: String?,
+    onRequestConnect: (String) -> Unit,
+    onDisconnect: () -> Unit
+) {
+    val servers by repository.servers.collectAsState()
+    val activeId by repository.activeServerId.collectAsState()
+    val vpnState by JefzVpnService.state.collectAsState()
+    val speed by JefzVpnService.speed.collectAsState()
+
+    var showAddSheet by remember { mutableStateOf(false) }
+    var showExcludeSheet by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    // id server -> ping ms (null = belum dites, -1 = gagal)
+    var pingResults by remember { mutableStateOf<Map<String, Int?>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
+
+    fun testPing(server: ServerConfig) {
+        scope.launch {
+            val result = PingTester.measure(server.address, server.port)
+            pingResults = pingResults + (server.id to result)
+        }
+    }
+
+    // Tes ping otomatis tiap kali daftar server berubah (baru ditambah / dihapus)
+    LaunchedEffect(servers.map { it.id }) {
+        servers.forEach { testPing(it) }
+    }
+
+    // Tangani link vmess://vless://trojan:// yang membuka app ini langsung
+    LaunchedEffect(incomingLink) {
+        incomingLink?.let { link ->
+            runCatching { ConfigParser.parse(link) }
+                .onSuccess { repository.add(it) }
+                .onFailure { errorText = "Gagal membaca link: ${it.message}" }
+        }
+    }
+
+    val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let { raw ->
+            runCatching { ConfigParser.parse(raw) }
+                .onSuccess { repository.add(it) }
+                .onFailure { errorText = "QR tidak valid: ${it.message}" }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("JefzVPN", fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = { showExcludeSheet = true }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Split tunneling")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallFloatingActionButton(onClick = {
+                    qrLauncher.launch(ScanOptions().setPrompt("Arahkan ke QR config").setBeepEnabled(false))
+                }) { Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan QR") }
+                FloatingActionButton(onClick = { showAddSheet = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = "Tambah server")
+                }
+            }
+        }
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            ConnectionBar(
+                state = vpnState,
+                speed = speed,
+                activeServerName = servers.firstOrNull { it.id == activeId }?.displayName,
+                onToggle = {
+                    val id = activeId
+                    if (vpnState == VpnState.CONNECTED || vpnState == VpnState.CONNECTING) {
+                        onDisconnect()
+                    } else if (id != null) {
+                        onRequestConnect(id)
+                    }
+                }
+            )
+
+            if (servers.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Belum ada server. Tambahkan lewat tombol + atau scan QR.")
+                }
+            } else {
+                LazyColumn {
+                    items(servers, key = { it.id }) { server ->
+                        ServerRow(
+                            server = server,
+                            selected = server.id == activeId,
+                            pingMs = pingResults[server.id],
+                            onSelect = { repository.setActive(server.id) },
+                            onDelete = { repository.remove(server.id) },
+                            onRetestPing = { testPing(server) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddSheet) {
+        AddServerSheet(
+            onDismiss = { showAddSheet = false },
+            onPasteLink = { link ->
+                runCatching { ConfigParser.parse(link) }
+                    .onSuccess { repository.add(it); showAddSheet = false }
+                    .onFailure { errorText = "Link tidak valid: ${it.message}" }
+            },
+            onManualSave = { config -> repository.add(config); showAddSheet = false }
+        )
+    }
+
+    if (showExcludeSheet) {
+        AppExcludeSheet(appSettings = appSettings, onDismiss = { showExcludeSheet = false })
+    }
+
+    errorText?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { errorText = null },
+            confirmButton = { TextButton(onClick = { errorText = null }) { Text("OK") } },
+            title = { Text("Oops") },
+            text = { Text(msg) }
+        )
+    }
+}
+
+@Composable
+private fun ConnectionBar(state: VpnState, speed: SpeedStats, activeServerName: String?, onToggle: () -> Unit) {
+    val (label, color) = when (state) {
+        VpnState.CONNECTED -> "Terhubung" to MaterialTheme.colorScheme.primary
+        VpnState.CONNECTING -> "Menghubungkan…" to MaterialTheme.colorScheme.tertiary
+        VpnState.ERROR -> "Gagal terhubung" to MaterialTheme.colorScheme.error
+        VpnState.DISCONNECTED -> "Terputus" to MaterialTheme.colorScheme.outline
+    }
+    Card(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(label, color = color, fontWeight = FontWeight.Bold)
+                    Text(activeServerName ?: "Pilih server dari daftar", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = onToggle, enabled = activeServerName != null || state != VpnState.DISCONNECTED) {
+                    Text(if (state == VpnState.DISCONNECTED || state == VpnState.ERROR) "Connect" else "Disconnect")
+                }
+            }
+            if (state == VpnState.CONNECTED) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("↓ ${formatSpeed(speed.downBytesPerSec)}", style = MaterialTheme.typography.bodySmall)
+                    Text("↑ ${formatSpeed(speed.upBytesPerSec)}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+private fun formatSpeed(bytesPerSec: Long): String {
+    val kb = bytesPerSec / 1024.0
+    return if (kb < 1024) "%.0f KB/s".format(kb) else "%.1f MB/s".format(kb / 1024.0)
+}
+
+@Composable
+private fun ServerRow(
+    server: ServerConfig,
+    selected: Boolean,
+    pingMs: Int?,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+    onRetestPing: () -> Unit
+) {
+    val pingLabel = when {
+        pingMs == null -> "…"
+        pingMs < 0 -> "timeout"
+        else -> "${pingMs}ms"
+    }
+    val pingColor = when {
+        pingMs == null -> MaterialTheme.colorScheme.outline
+        pingMs < 0 -> MaterialTheme.colorScheme.error
+        pingMs < 150 -> MaterialTheme.colorScheme.primary
+        pingMs < 400 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
+    }
+
+    ListItem(
+        headlineContent = { Text(server.displayName) },
+        supportingContent = { Text("${server.protocol} · ${server.network} · ${server.address}:${server.port}") },
+        leadingContent = { RadioButton(selected = selected, onClick = onSelect) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    pingLabel,
+                    color = pingColor,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable(onClick = onRetestPing)
+                )
+                IconButton(onClick = onDelete) { Text("✕") }
+            }
+        },
+        modifier = Modifier.clickable(onClick = onSelect)
+    )
+    Divider()
+}
