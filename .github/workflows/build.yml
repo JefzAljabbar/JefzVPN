@@ -47,8 +47,8 @@ jobs:
       - name: Bump versionCode (tetap, agar update tanpa uninstall)
         id: bump
         run: |
-          CURRENT_CODE=$(grep versionCode version.properties | cut -d'=' -f2)
-          CURRENT_NAME=$(grep versionName version.properties | cut -d'=' -f2)
+          CURRENT_CODE=$(grep '^versionCode=' version.properties | cut -d'=' -f2)
+          CURRENT_NAME=$(grep '^versionName=' version.properties | cut -d'=' -f2)
           NEW_CODE=$((CURRENT_CODE + 1))
           NEW_NAME="1.0.$NEW_CODE"
           sed -i "s/versionCode=.*/versionCode=$NEW_CODE/" version.properties
