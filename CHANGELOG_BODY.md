@@ -1,3 +1,4 @@
+- **v1.0.2** (2026-12-03) — Build otomatis dari commit eb0860d
 - **v1.0.2** (2026-12-03) — Build otomatis dari commit 3df084c
 - **v1.0.2** (2026-12-03) — Build otomatis dari commit d02b46f
 - **v1.0.2** (2026-12-03) — Build otomatis dari commit bcf79bf
