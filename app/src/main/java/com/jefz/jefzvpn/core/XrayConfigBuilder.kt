@@ -39,16 +39,28 @@ object XrayConfigBuilder {
             put("tag", "direct")
             put("protocol", "freedom")
         }
-        // DNS di-hijack di dalam xray dan dikirim lewat TCP (lewat tunnel). Banyak server
-        // trojan/CDN tidak meneruskan UDP, sehingga DNS UDP biasa = "terhubung tapi tidak ada internet".
+        // DNS di-hijack di dalam xray: UDP:53 dari TUN dijawab oleh DNS internal xray, yang
+        // bertanya ke resolver lewat TCP di dalam tunnel (bukan UDP, karena banyak server
+        // trojan/CDN tidak meneruskan UDP). Tanpa blok "dns" xray memakai resolver sistem
+        // yang tidak berfungsi di Android -> semua query timeout.
         val dnsOut = JSONObject().apply {
             put("tag", "dns-out")
             put("protocol", "dns")
-            put(
-                "settings",
-                JSONObject().put("network", "tcp").put("address", "1.1.1.1").put("port", 53)
+        }
+        val dnsServers = JSONArray()
+        // Hostname server tunnel itu sendiri harus di-resolve langsung (bukan lewat tunnel,
+        // yang belum tersambung -> deadlock).
+        if (!config.address.matches(Regex("^[0-9.]+$")) && !config.address.contains(":")) {
+            dnsServers.put(
+                JSONObject().put("address", "localhost")
+                    .put("domains", JSONArray().put("full:" + config.address))
             )
         }
+        dnsServers.put("tcp://1.1.1.1").put("tcp://8.8.8.8")
+        root.put(
+            "dns",
+            JSONObject().put("servers", dnsServers).put("queryStrategy", "UseIPv4")
+        )
         root.put("outbounds", JSONArray().put(outbound).put(direct).put(dnsOut))
         root.put(
             "routing",
