@@ -28,8 +28,8 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -51,18 +51,16 @@ jobs:
           echo "code=$NEW_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$NEW_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Decode keystore
-        run: |
-          echo "${{ secrets.JEFZVPN_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/jefzvpn-release.keystore"
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-
+      # Keystore ini sudah ikut di-commit di folder keystore/ (lihat README) supaya
+      # tidak perlu setup secrets apa pun. SELALU keystore yang sama tiap build
+      # -> hasil APK bisa update tanpa uninstall. Kalau repo ini public, siapa pun
+      # yang punya akses bisa melihat password-nya -> jaga repo tetap private.
       - name: Build signed release APK
         env:
-          JEFZVPN_KEYSTORE_PATH: ${{ runner.temp }}/jefzvpn-release.keystore
-          JEFZVPN_KEYSTORE_PASSWORD: ${{ secrets.JEFZVPN_KEYSTORE_PASSWORD }}
-          JEFZVPN_KEY_ALIAS: ${{ secrets.JEFZVPN_KEY_ALIAS }}
-          JEFZVPN_KEY_PASSWORD: ${{ secrets.JEFZVPN_KEY_PASSWORD }}
+          JEFZVPN_KEYSTORE_PATH: ${{ github.workspace }}/keystore/jefzvpn-release.keystore
+          JEFZVPN_KEYSTORE_PASSWORD: "JefzVPN#2026Key"
+          JEFZVPN_KEY_ALIAS: jefzvpn
+          JEFZVPN_KEY_PASSWORD: "JefzVPN#2026Key"
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK

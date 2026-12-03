@@ -13,15 +13,19 @@ dibuat untuk dipakai dengan server milik sendiri. Fokus utama: performa jaringan
 - Update bisa dipasang tanpa uninstall (signing key konsisten antar rilis)
 
 ## Build sendiri
-1. Siapkan keystore rilis, lalu simpan sebagai GitHub Secrets di repo ini:
-   - `JEFZVPN_KEYSTORE_BASE64` (hasil `base64 -w0 keystore.jks`)
-   - `JEFZVPN_KEYSTORE_PASSWORD`
-   - `JEFZVPN_KEY_ALIAS`
-   - `JEFZVPN_KEY_PASSWORD`
+1. Push repo ini apa adanya — keystore rilis (`keystore/jefzvpn-release.keystore`)
+   sudah disertakan di repo, jadi **tidak perlu setup secrets apa pun**. Keystore
+   ini yang akan dipakai terus-menerus untuk menandatangani tiap rilis, sehingga
+   update APK bisa dipasang tanpa uninstall.
 2. Push ke branch `main`, atau jalankan workflow `Build & Release JefzVPN` manual
    (tab **Actions**) dan isi catatan rilis jika mau.
 3. APK hasil build otomatis muncul di tab **Releases**, dan versi tercatat di bagian
    Changelog README ini.
+
+> **Penting:** jaga repo ini tetap **private**. Karena keystore & passwordnya ikut
+> di-commit demi kemudahan, siapa pun yang bisa melihat repo ini juga bisa
+> menandatangani APK atas nama JefzVPN. Kalau nanti mau lebih aman, keystore ini
+> bisa dipindah ke GitHub Secrets — tinggal bilang saja.
 
 > Catatan: workflow mengunduh binary resmi Xray-core dan tun2socks saat build
 > (`scripts/download_core.sh`). Cek nama/versi asset di sana sebelum build pertama,

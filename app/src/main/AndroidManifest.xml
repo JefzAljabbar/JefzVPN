@@ -11,6 +11,15 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Supaya bisa menampilkan daftar aplikasi terpasang untuk fitur split-tunneling,
+         tanpa perlu izin QUERY_ALL_PACKAGES yang lebih sensitif. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".JefzVpnApp"
         android:allowBackup="true"

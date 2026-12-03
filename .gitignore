@@ -10,5 +10,5 @@
 app/release
 app/build
 app/src/main/jniLibs/
-*.keystore
-*.jks
+# Catatan: keystore/jefzvpn-release.keystore SENGAJA tidak di-ignore (lihat README) -
+# dipakai CI untuk signing konsisten tanpa perlu setup secrets.

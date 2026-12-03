@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
                 Surface {
                     JefzVpnRoot(
                         repository = (application as JefzVpnApp).repository,
+                        appSettings = (application as JefzVpnApp).appSettings,
                         incomingLink = sharedLink,
                         onRequestConnect = { serverId -> requestVpnPermissionThenConnect(serverId) },
                         onDisconnect = { stopVpn() }

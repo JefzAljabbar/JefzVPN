@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.TrafficStats
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
@@ -14,11 +15,16 @@ import com.jefz.jefzvpn.R
 import com.jefz.jefzvpn.core.ServerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class VpnState { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
+
+/** Kecepatan live dalam bytes/detik, dihitung dari selisih TrafficStats tiap 1 detik. */
+data class SpeedStats(val downBytesPerSec: Long = 0, val upBytesPerSec: Long = 0)
 
 class JefzVpnService : VpnService() {
 
@@ -30,11 +36,13 @@ class JefzVpnService : VpnService() {
         private const val NOTIF_ID = 1
 
         val state = MutableStateFlow(VpnState.DISCONNECTED)
+        val speed = MutableStateFlow(SpeedStats())
     }
 
     private var tunInterface: ParcelFileDescriptor? = null
     private lateinit var coreManager: CoreManager
     private val scope = CoroutineScope(Dispatchers.IO)
+    private var speedJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +93,17 @@ class JefzVpnService : VpnService() {
             // bukan masuk lagi ke TUN.
             config.let { builder.allowFamily(android.system.OsConstants.AF_INET) }
 
+            // Split-tunneling: aplikasi yang dipilih user di pengaturan tetap pakai
+            // jaringan asli, tidak lewat tunnel sama sekali.
+            val excluded = (application as JefzVpnApp).appSettings.excludedPackages.value
+            excluded.forEach { pkg ->
+                try {
+                    builder.addDisallowedApplication(pkg)
+                } catch (e: Exception) {
+                    // Paket sudah tidak terpasang / tidak valid, lewati saja.
+                }
+            }
+
             tunInterface = builder.establish()
             val fd = tunInterface?.fd
             if (fd == null) {
@@ -102,10 +121,35 @@ class JefzVpnService : VpnService() {
 
             state.value = VpnState.CONNECTED
             startForeground(NOTIF_ID, buildNotification(connecting = false))
+            startSpeedTracking()
+        }
+    }
+
+    /** Hitung throughput live dari selisih TrafficStats total device tiap 1 detik. */
+    private fun startSpeedTracking() {
+        speedJob?.cancel()
+        speedJob = scope.launch {
+            var lastRx = TrafficStats.getTotalRxBytes()
+            var lastTx = TrafficStats.getTotalTxBytes()
+            while (isActive) {
+                delay(1000)
+                val rx = TrafficStats.getTotalRxBytes()
+                val tx = TrafficStats.getTotalTxBytes()
+                if (rx >= 0 && tx >= 0) {
+                    speed.value = SpeedStats(
+                        downBytesPerSec = (rx - lastRx).coerceAtLeast(0),
+                        upBytesPerSec = (tx - lastTx).coerceAtLeast(0)
+                    )
+                    lastRx = rx
+                    lastTx = tx
+                }
+            }
         }
     }
 
     private fun disconnect() {
+        speedJob?.cancel()
+        speed.value = SpeedStats()
         coreManager.stop()
         tunInterface?.close()
         tunInterface = null
