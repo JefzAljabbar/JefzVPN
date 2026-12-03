@@ -8,7 +8,7 @@ dibuat untuk dipakai dengan server milik sendiri. Fokus utama: performa jaringan
 - Protokol: VMess, VLESS, Trojan
 - Transport: WebSocket, TCP, gRPC, HTTPUpgrade — dengan/ tanpa TLS
 - Import config: paste link (`vmess://`, `vless://`, `trojan://`), scan QR, atau isi manual
-- Core native (Xray-core + tun2socks) untuk overhead serendah mungkin
+- Core native (Xray-core + hev-socks5-tunnel) untuk overhead serendah mungkin
 - Build & release APK otomatis lewat GitHub Actions
 - Update bisa dipasang tanpa uninstall (signing key konsisten antar rilis)
 
@@ -27,7 +27,7 @@ dibuat untuk dipakai dengan server milik sendiri. Fokus utama: performa jaringan
 > menandatangani APK atas nama JefzVPN. Kalau nanti mau lebih aman, keystore ini
 > bisa dipindah ke GitHub Secrets — tinggal bilang saja.
 
-> Catatan: Xray-core dan tun2socks (keduanya pure Go) di-**compile langsung dari
+> Catatan: Xray-core dan hev-socks5-tunnel (keduanya pure Go) di-**compile langsung dari
 > source** saat build CI (`scripts/build_core.sh`), bukan diunduh sebagai binary
 > jadi — karena kedua proyek itu tidak merilis binary Android yang predictable
 > namanya. Kalau mau pin ke versi tertentu, ubah `XRAY_TAG` / `TUN2SOCKS_TAG` di

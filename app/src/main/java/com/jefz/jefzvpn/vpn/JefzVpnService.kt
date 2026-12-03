@@ -108,6 +108,14 @@ class JefzVpnService : VpnService() {
                 // bukan masuk lagi ke TUN.
                 builder.allowFamily(android.system.OsConstants.AF_INET)
 
+                // WAJIB: xray berjalan di UID app ini. Tanpa pengecualian, koneksinya ke
+                // server tunnel masuk lagi ke TUN (loop) dan tidak ada trafik yang lewat.
+                try {
+                    builder.addDisallowedApplication(packageName)
+                } catch (e: Exception) {
+                    DebugLog.write("Gagal exclude app sendiri: ${e.message}")
+                }
+
                 // Split-tunneling: aplikasi yang dipilih user di pengaturan tetap pakai
                 // jaringan asli, tidak lewat tunnel sama sekali.
                 val excluded = (application as JefzVpnApp).appSettings.excludedPackages.value
@@ -129,27 +137,9 @@ class JefzVpnService : VpnService() {
                     return@launch
                 }
 
-                // fd dari establish() biasanya punya flag CLOEXEC (ditutup otomatis saat proses
-                // anak di-exec), jadi tidak bisa langsung dipakai tun2socks (proses terpisah).
-                // Duplikasi lewat /proc/self/fd/ menghasilkan fd baru TANPA CLOEXEC, yang bisa
-                // diwariskan ke child process -- ini teknik yang sama dipakai Shadowsocks-Android.
-                val passFd: Int = try {
-                    val dup = android.system.Os.open(
-                        "/proc/self/fd/$fd",
-                        android.system.OsConstants.O_RDWR,
-                        0
-                    )
-                    val raw = dup.getInt$()
-                    DebugLog.write("Duplikasi fd TUN berhasil: $fd -> $raw")
-                    raw
-                } catch (e: Throwable) {
-                    DebugLog.write("Gagal duplikasi fd TUN (${e.javaClass.simpleName}): ${e.message}, pakai fd asli")
-                    fd
-                }
-
-                DebugLog.write("startTun2socks fd=$passFd...")
-                val tunOk = coreManager.startTun2socks(passFd)
-                DebugLog.write("startTun2socks hasil=$tunOk")
+                DebugLog.write("startTun fd=$fd...")
+                val tunOk = coreManager.startTun(fd)
+                DebugLog.write("startTun hasil=$tunOk")
                 if (!tunOk) {
                     state.value = VpnState.ERROR
                     stopSelf()

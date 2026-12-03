@@ -5,16 +5,16 @@ import android.util.Log
 import com.jefz.jefzvpn.core.DebugLog
 import com.jefz.jefzvpn.core.ServerConfig
 import com.jefz.jefzvpn.core.XrayConfigBuilder
+import hev.htproxy.TProxyService
 import java.io.File
 
 /**
  * Mengelola siklus hidup proses native:
  *  - xray-core: melakukan tunneling sesungguhnya (vmess/vless/trojan), expose SOCKS5 lokal.
- *  - tun2socks: menjembatani file descriptor TUN (dari VpnService) ke SOCKS5 lokal tadi.
+ *  - hev-socks5-tunnel (JNI, in-process): menjembatani fd TUN (dari VpnService) ke SOCKS5 lokal tadi.
  *
- * Kedua binary diunduh otomatis saat build CI (lihat scripts/download_core.sh) dan
- * dipaketkan sebagai native lib (app/src/main/jniLibs/<abi>/libxray.so, libtun2socks.so)
- * supaya android diizinkan mengeksekusinya langsung dari direktori app (tanpa root).
+ * Keduanya dibuild saat CI (lihat scripts/build_core.sh) dan dipaketkan sebagai native lib
+ * (jniLibs/<abi>/libxray.so, libhev-socks5-tunnel.so).
  */
 class CoreManager(private val context: Context) {
 
@@ -23,7 +23,7 @@ class CoreManager(private val context: Context) {
     }
 
     private var xrayProcess: Process? = null
-    private var tun2socksProcess: Process? = null
+    private var tunStarted = false
 
     private val nativeDir: String get() = context.applicationInfo.nativeLibraryDir
 
@@ -45,6 +45,8 @@ class CoreManager(private val context: Context) {
             xrayProcess = ProcessBuilder(bin.absolutePath, "run", "-c", configFile.absolutePath)
                 .directory(context.filesDir)
                 .redirectErrorStream(true)
+                // Buang output: kalau pipe stdout tidak dibaca, xray bisa macet saat buffer penuh.
+                .redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null")))
                 .start()
             true
         } catch (e: Exception) {
@@ -54,40 +56,48 @@ class CoreManager(private val context: Context) {
     }
 
     /**
-     * Menjalankan tun2socks (xjasonlyu/tun2socks), menerima fd TUN dari VpnService
-     * lewat driver "fd://", lalu meneruskan semua trafik ke SOCKS5 lokal milik xray-core.
-     * Tidak perlu konfigurasi IP interface manual -- tun2socks baca/tulis paket IP
-     * mentah langsung dari fd via gVisor netstack userspace.
-     * [tunFd] adalah file descriptor numerik dari ParcelFileDescriptor hasil
-     * VpnService.Builder.establish().
+     * Menjalankan hev-socks5-tunnel (in-process, JNI) pada fd TUN dari VpnService.
+     * Semua trafik TUN diteruskan ke SOCKS5 lokal milik xray-core (TCP + UDP native).
      */
-    fun startTun2socks(tunFd: Int, mtu: Int = 1500): Boolean {
-        val bin = File(nativeDir, "libtun2socks.so")
-        DebugLog.write("libtun2socks.so ada=${bin.exists()}")
-        if (!bin.exists()) {
-            return false
-        }
+    fun startTun(tunFd: Int, mtu: Int = 1500): Boolean {
         return try {
-            tun2socksProcess = ProcessBuilder(
-                bin.absolutePath,
-                "-device", "fd://$tunFd",
-                "-proxy", "socks5://127.0.0.1:${XrayConfigBuilder.SOCKS_PORT}",
-                "-mtu", mtu.toString(),
-                "-loglevel", "warning"
-            ).directory(context.filesDir)
-                .redirectErrorStream(true)
-                .start()
+            val cfg = File(context.filesDir, "hev_tunnel.yml")
+            cfg.writeText(
+                """
+                tunnel:
+                  mtu: $mtu
+                socks5:
+                  port: ${XrayConfigBuilder.SOCKS_PORT}
+                  address: 127.0.0.1
+                  udp: 'udp'
+                misc:
+                  task-stack-size: 81920
+                  tcp-buffer-size: 65536
+                  connect-timeout: 5000
+                  read-write-timeout: 60000
+                  log-file: stderr
+                  log-level: warn
+                """.trimIndent() + "\n"
+            )
+            TProxyService.TProxyStartService(cfg.absolutePath, tunFd)
+            tunStarted = true
             true
-        } catch (e: Exception) {
-            DebugLog.write("Gagal start tun2socks: ${e.stackTraceToString()}")
+        } catch (e: Throwable) {
+            DebugLog.write("Gagal start hev-socks5-tunnel: ${e.stackTraceToString()}")
             false
         }
     }
 
     fun stop() {
-        tun2socksProcess?.destroy()
+        if (tunStarted) {
+            try {
+                TProxyService.TProxyStopService()
+            } catch (e: Throwable) {
+                DebugLog.write("Gagal stop tunnel: ${e.message}")
+            }
+            tunStarted = false
+        }
         xrayProcess?.destroy()
-        tun2socksProcess = null
         xrayProcess = null
     }
 }

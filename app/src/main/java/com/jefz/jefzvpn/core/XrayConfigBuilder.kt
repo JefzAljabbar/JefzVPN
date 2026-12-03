@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * Membangun config.json untuk Xray-core dari satu [ServerConfig].
- * Inbound: SOCKS5 di 127.0.0.1:10808 (dipakai tun2socks untuk meneruskan trafik dari VpnService).
+ * Inbound: SOCKS5 di 127.0.0.1:10808 (dipakai hev-socks5-tunnel untuk meneruskan trafik dari VpnService).
  * Outbound: menyesuaikan protocol/network/tls dari config yang dipilih user.
  *
  * freedom/direct outbound ditambahkan untuk domain lokal supaya tidak semua trafik
@@ -19,7 +19,7 @@ object XrayConfigBuilder {
         val root = JSONObject()
         root.put("log", JSONObject().put("loglevel", "warning"))
 
-        // Inbound lokal yang dibaca tun2socks
+        // Inbound lokal yang dibaca hev-socks5-tunnel
         val inbound = JSONObject().apply {
             put("tag", "socks-in")
             put("port", SOCKS_PORT)
@@ -48,7 +48,7 @@ object XrayConfigBuilder {
                 "levels",
                 JSONObject().put(
                     "0",
-                    JSONObject().put("bufferSize", 10240)
+                    JSONObject().put("bufferSize", 512)
                 )
             )
         )
@@ -111,6 +111,8 @@ object XrayConfigBuilder {
         }
         stream.put("network", netName)
         stream.put("security", if (c.tls) "tls" else "none")
+        // TCP_NODELAY: kirim segmen kecil langsung (tanpa Nagle) -> latensi lebih rendah
+        stream.put("sockopt", JSONObject().put("tcpNoDelay", true))
 
         if (c.tls) {
             stream.put(

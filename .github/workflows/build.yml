@@ -39,7 +39,7 @@ jobs:
         with:
           go-version: "1.22"
 
-      - name: Build native core from source (xray-core + tun2socks)
+      - name: Build native core from source (xray-core + hev-socks5-tunnel)
         run: |
           chmod +x scripts/build_core.sh
           ./scripts/build_core.sh

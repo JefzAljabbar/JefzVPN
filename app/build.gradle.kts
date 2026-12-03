@@ -23,7 +23,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Binary core (xray-core/tun2socks) untuk sekarang hanya dibuild untuk arm64-v8a
+        // Binary core (xray-core/hev-socks5-tunnel) untuk sekarang hanya dibuild untuk arm64-v8a
         // (lihat scripts/build_core.sh). Batasi APK ke arch ini supaya tidak terpasang
         // di device yang tidak punya binary core-nya (akan gagal connect kalau dipaksa).
         ndk {
