@@ -1,0 +1,101 @@
+name: Build & Release JefzVPN
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Catatan rilis untuk README & GitHub Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Download native core (xray-core + tun2socks)
+        run: |
+          chmod +x scripts/download_core.sh
+          ./scripts/download_core.sh
+
+      - name: Bump versionCode (tetap, agar update tanpa uninstall)
+        id: bump
+        run: |
+          CURRENT_CODE=$(grep versionCode version.properties | cut -d'=' -f2)
+          CURRENT_NAME=$(grep versionName version.properties | cut -d'=' -f2)
+          NEW_CODE=$((CURRENT_CODE + 1))
+          NEW_NAME="1.0.$NEW_CODE"
+          sed -i "s/versionCode=.*/versionCode=$NEW_CODE/" version.properties
+          sed -i "s/versionName=.*/versionName=$NEW_NAME/" version.properties
+          echo "code=$NEW_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NEW_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Decode keystore
+        run: |
+          echo "${{ secrets.JEFZVPN_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/jefzvpn-release.keystore"
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+
+      - name: Build signed release APK
+        env:
+          JEFZVPN_KEYSTORE_PATH: ${{ runner.temp }}/jefzvpn-release.keystore
+          JEFZVPN_KEYSTORE_PASSWORD: ${{ secrets.JEFZVPN_KEYSTORE_PASSWORD }}
+          JEFZVPN_KEY_ALIAS: ${{ secrets.JEFZVPN_KEY_ALIAS }}
+          JEFZVPN_KEY_PASSWORD: ${{ secrets.JEFZVPN_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk \
+             "dist/JefzVPN-v${{ steps.bump.outputs.name }}.apk"
+
+      - name: Update README changelog
+        run: |
+          NOTES="${{ github.event.inputs.release_notes }}"
+          if [ -z "$NOTES" ]; then NOTES="Build otomatis dari commit ${GITHUB_SHA::7}"; fi
+          DATE=$(date -u +"%Y-%m-%d")
+          TMP=$(mktemp)
+          {
+            echo "- **v${{ steps.bump.outputs.name }}** ($DATE) — $NOTES"
+            cat CHANGELOG_BODY.md 2>/dev/null || true
+          } > "$TMP"
+          mv "$TMP" CHANGELOG_BODY.md
+          python3 scripts/update_readme.py "v${{ steps.bump.outputs.name }}" "$DATE" "$NOTES"
+
+      - name: Commit version bump + README
+        run: |
+          git config user.name "jefzvpn-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add version.properties README.md CHANGELOG_BODY.md
+          git commit -m "ci: release v${{ steps.bump.outputs.name }} [skip ci]" || echo "Tidak ada perubahan"
+          git push
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ steps.bump.outputs.name }}"
+          name: "JefzVPN v${{ steps.bump.outputs.name }}"
+          body: ${{ github.event.inputs.release_notes || 'Build otomatis via GitHub Actions.' }}
+          files: dist/JefzVPN-v${{ steps.bump.outputs.name }}.apk

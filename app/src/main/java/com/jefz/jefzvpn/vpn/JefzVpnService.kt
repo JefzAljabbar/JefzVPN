@@ -1,0 +1,150 @@
+package com.jefz.jefzvpn.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import com.jefz.jefzvpn.JefzVpnApp
+import com.jefz.jefzvpn.MainActivity
+import com.jefz.jefzvpn.R
+import com.jefz.jefzvpn.core.ServerConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+enum class VpnState { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
+
+class JefzVpnService : VpnService() {
+
+    companion object {
+        const val ACTION_CONNECT = "com.jefz.jefzvpn.CONNECT"
+        const val ACTION_DISCONNECT = "com.jefz.jefzvpn.DISCONNECT"
+        const val EXTRA_SERVER_ID = "server_id"
+        private const val CHANNEL_ID = "jefzvpn_status"
+        private const val NOTIF_ID = 1
+
+        val state = MutableStateFlow(VpnState.DISCONNECTED)
+    }
+
+    private var tunInterface: ParcelFileDescriptor? = null
+    private lateinit var coreManager: CoreManager
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        coreManager = CoreManager(this)
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_DISCONNECT -> {
+                disconnect()
+                return START_NOT_STICKY
+            }
+            ACTION_CONNECT -> {
+                val serverId = intent.getStringExtra(EXTRA_SERVER_ID)
+                val config = (application as JefzVpnApp).repository.servers.value
+                    .firstOrNull { it.id == serverId }
+                if (config != null) {
+                    startForeground(NOTIF_ID, buildNotification(connecting = true))
+                    connect(config)
+                } else {
+                    stopSelf()
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun connect(config: ServerConfig) {
+        state.value = VpnState.CONNECTING
+        scope.launch {
+            val xrayOk = coreManager.startXray(config)
+            if (!xrayOk) {
+                state.value = VpnState.ERROR
+                stopSelf()
+                return@launch
+            }
+
+            val builder = Builder()
+                .setSession("JefzVPN")
+                .setMtu(1500)
+                .addAddress("10.10.10.2", 24)
+                .addDnsServer("1.1.1.1")
+                .addDnsServer("8.8.8.8")
+                .addRoute("0.0.0.0", 0)
+
+            // Hindari loop: paket menuju server tunnel sendiri harus lewat jaringan asli,
+            // bukan masuk lagi ke TUN.
+            config.let { builder.allowFamily(android.system.OsConstants.AF_INET) }
+
+            tunInterface = builder.establish()
+            val fd = tunInterface?.fd
+            if (fd == null) {
+                state.value = VpnState.ERROR
+                stopSelf()
+                return@launch
+            }
+
+            val tunOk = coreManager.startTun2socks(fd)
+            if (!tunOk) {
+                state.value = VpnState.ERROR
+                stopSelf()
+                return@launch
+            }
+
+            state.value = VpnState.CONNECTED
+            startForeground(NOTIF_ID, buildNotification(connecting = false))
+        }
+    }
+
+    private fun disconnect() {
+        coreManager.stop()
+        tunInterface?.close()
+        tunInterface = null
+        state.value = VpnState.DISCONNECTED
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onRevoke() {
+        disconnect()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        disconnect()
+        super.onDestroy()
+    }
+
+    private fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notif_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        )
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(connecting: Boolean): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val text = getString(if (connecting) R.string.notif_connecting else R.string.notif_connected)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("JefzVPN")
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .build()
+    }
+}
