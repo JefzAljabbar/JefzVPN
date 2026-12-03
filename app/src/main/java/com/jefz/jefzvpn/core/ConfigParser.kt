@@ -114,22 +114,42 @@ object ConfigParser {
             }.toMap()
 
     /** Membangun kembali link share dari [ServerConfig], dipakai untuk fitur export/bagikan. */
-    fun toLink(config: ServerConfig): String = when (config.protocol) {
-        Protocol.TROJAN, Protocol.VLESS -> {
-            val scheme = if (config.protocol == Protocol.TROJAN) "trojan" else "vless"
-            val netType = config.network.name.lowercase()
-            "$scheme://${config.uuidOrPassword}@${config.address}:${config.port}" +
-                "?type=$netType&security=${if (config.tls) "tls" else "none"}" +
-                "&path=${config.path}&host=${config.host}&sni=${config.sni}" +
-                "#${config.remark}"
-        }
-        Protocol.VMESS -> {
-            val json = """
-                {"v":"2","ps":"${config.remark}","add":"${config.address}","port":"${config.port}",
-                "id":"${config.uuidOrPassword}","aid":"${config.alterId}","net":"${config.network.name.lowercase()}",
-                "path":"${config.path}","host":"${config.host}","tls":"${if (config.tls) "tls" else ""}"}
-            """.trimIndent()
-            "vmess://" + Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP)
+    fun toLink(config: ServerConfig): String {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val net = config.network.name.lowercase()
+        return when (config.protocol) {
+            Protocol.TROJAN, Protocol.VLESS -> {
+                val scheme = if (config.protocol == Protocol.TROJAN) "trojan" else "vless"
+                val sb = StringBuilder()
+                sb.append("$scheme://${config.uuidOrPassword}@${config.address}:${config.port}")
+                sb.append("?type=$net")
+                if (config.protocol == Protocol.VLESS) sb.append("&encryption=none")
+                sb.append("&security=${if (config.tls) "tls" else "none"}")
+                if (config.network != Network.TCP || config.path != "/") sb.append("&path=${enc(config.path)}")
+                if (config.host.isNotBlank()) sb.append("&host=${enc(config.host)}")
+                if (config.sni.isNotBlank()) sb.append("&sni=${enc(config.sni)}")
+                if (config.allowInsecure) sb.append("&allowInsecure=1")
+                sb.append("#${enc(config.remark)}")
+                sb.toString()
+            }
+            Protocol.VMESS -> {
+                val json = org.json.JSONObject().apply {
+                    put("v", "2")
+                    put("ps", config.remark)
+                    put("add", config.address)
+                    put("port", config.port.toString())
+                    put("id", config.uuidOrPassword)
+                    put("aid", config.alterId.toString())
+                    put("scy", config.security)
+                    put("net", net)
+                    put("type", "none")
+                    put("host", config.host)
+                    put("path", config.path)
+                    put("tls", if (config.tls) "tls" else "")
+                    put("sni", config.sni)
+                }
+                "vmess://" + Base64.encodeToString(json.toString().toByteArray(), Base64.NO_WRAP)
+            }
         }
     }
 }

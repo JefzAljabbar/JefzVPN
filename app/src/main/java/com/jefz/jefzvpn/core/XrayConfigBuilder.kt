@@ -15,7 +15,7 @@ object XrayConfigBuilder {
 
     const val SOCKS_PORT = 10808
 
-    fun build(config: ServerConfig): String {
+    fun build(config: ServerConfig, mux: Boolean = false): String {
         val root = JSONObject()
         root.put("log", JSONObject().put("loglevel", "warning"))
 
@@ -34,6 +34,9 @@ object XrayConfigBuilder {
             put("protocol", config.protocol.name.lowercase())
             put("settings", buildProtocolSettings(config))
             put("streamSettings", buildStreamSettings(config))
+        }
+        if (mux) {
+            outbound.put("mux", JSONObject().put("enabled", true).put("concurrency", 8))
         }
         val direct = JSONObject().apply {
             put("tag", "direct")
@@ -56,7 +59,9 @@ object XrayConfigBuilder {
                     .put("domains", JSONArray().put("full:" + config.address))
             )
         }
-        dnsServers.put("tcp://1.1.1.1").put("tcp://8.8.8.8")
+        // Jangan pakai 1.1.1.1: server berbasis Cloudflare Worker tidak bisa connect ke IP
+        // Cloudflare (dibalas HTTP error -> "failed to read response length").
+        dnsServers.put("tcp://8.8.8.8").put("tcp://9.9.9.9")
         root.put(
             "dns",
             JSONObject().put("servers", dnsServers).put("queryStrategy", "UseIPv4")

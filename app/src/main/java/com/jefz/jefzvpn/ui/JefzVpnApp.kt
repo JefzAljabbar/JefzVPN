@@ -1,5 +1,6 @@
 package com.jefz.jefzvpn.ui
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,13 +9,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jefz.jefzvpn.core.ConfigParser
@@ -42,6 +49,9 @@ fun JefzVpnApp(
     val activeId by repository.activeServerId.collectAsState()
     val vpnState by JefzVpnService.state.collectAsState()
     val speed by JefzVpnService.speed.collectAsState()
+    val muxEnabled by appSettings.muxEnabled.collectAsState()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     var showAddSheet by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<ServerConfig?>(null) }
@@ -81,6 +91,18 @@ fun JefzVpnApp(
         }
     }
 
+    val toggleVpn: () -> Unit = {
+        val id = activeId
+        if (vpnState == VpnState.CONNECTED || vpnState == VpnState.CONNECTING) {
+            onDisconnect()
+        } else if (id != null) {
+            onRequestConnect(id)
+        } else {
+            errorText = "Pilih server dulu dari daftar."
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -111,15 +133,23 @@ fun JefzVpnApp(
                 state = vpnState,
                 speed = speed,
                 activeServerName = servers.firstOrNull { it.id == activeId }?.displayName,
-                onToggle = {
-                    val id = activeId
-                    if (vpnState == VpnState.CONNECTED || vpnState == VpnState.CONNECTING) {
-                        onDisconnect()
-                    } else if (id != null) {
-                        onRequestConnect(id)
-                    }
-                }
+                onToggle = toggleVpn
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mux", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Gabung banyak koneksi dalam 1 tunnel. Cepat untuk browsing banyak koneksi kecil, bisa lebih lambat untuk unduhan besar. Berlaku saat connect berikutnya.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(checked = muxEnabled, onCheckedChange = { appSettings.setMux(it) })
+            }
 
             if (servers.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -135,12 +165,31 @@ fun JefzVpnApp(
                             onSelect = { repository.setActive(server.id) },
                             onDelete = { repository.remove(server.id) },
                             onEdit = { editingServer = server; showAddSheet = true },
-                            onRetestPing = { testPing(server) }
+                            onRetestPing = { testPing(server) },
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(ConfigParser.toLink(server)))
+                                Toast.makeText(context, "Link \"${server.displayName}\" disalin", Toast.LENGTH_SHORT).show()
+                            }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (showLogSheet) {
+        LogViewerSheet(onDismiss = { showLogSheet = false })
+    }
+
+    // Tombol Start/Stop mengambang: selalu di atas, termasuk di atas panel log.
+    val running = vpnState == VpnState.CONNECTED || vpnState == VpnState.CONNECTING
+    ExtendedFloatingActionButton(
+        onClick = toggleVpn,
+        icon = { Icon(if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null) },
+        text = { Text(if (running) "Stop" else "Start") },
+        containerColor = if (running) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+    )
     }
 
     if (showAddSheet) {
@@ -162,10 +211,6 @@ fun JefzVpnApp(
 
     if (showExcludeSheet) {
         AppExcludeSheet(appSettings = appSettings, onDismiss = { showExcludeSheet = false })
-    }
-
-    if (showLogSheet) {
-        LogViewerSheet(onDismiss = { showLogSheet = false })
     }
 
     errorText?.let { msg ->
@@ -226,7 +271,8 @@ private fun ServerRow(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
     onEdit: () -> Unit,
-    onRetestPing: () -> Unit
+    onRetestPing: () -> Unit,
+    onCopy: () -> Unit
 ) {
     val pingLabel = when {
         pingMs == null -> "…"
@@ -254,6 +300,7 @@ private fun ServerRow(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.clickable(onClick = onRetestPing)
                 )
+                IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = "Salin link") }
                 IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
                 IconButton(onClick = onDelete) { Text("✕") }
             }

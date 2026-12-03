@@ -45,6 +45,7 @@ class JefzVpnService : VpnService() {
     private lateinit var coreManager: CoreManager
     private val scope = CoroutineScope(Dispatchers.IO)
     private var speedJob: kotlinx.coroutines.Job? = null
+    private var diagJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -87,7 +88,9 @@ class JefzVpnService : VpnService() {
         scope.launch {
             try {
                 DebugLog.write("startXray...")
-                val xrayOk = coreManager.startXray(config)
+                val mux = (application as JefzVpnApp).appSettings.muxEnabled.value
+                DebugLog.write("mux=$mux")
+                val xrayOk = coreManager.startXray(config, mux)
                 DebugLog.write("startXray hasil=$xrayOk")
                 if (!xrayOk) {
                     state.value = VpnState.ERROR
@@ -150,7 +153,8 @@ class JefzVpnService : VpnService() {
                 startForeground(NOTIF_ID, buildNotification(connecting = false))
                 startSpeedTracking()
                 DebugLog.write("CONNECTED")
-                scope.launch {
+                diagJob?.cancel()
+                diagJob = scope.launch {
                     delay(2500)
                     DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()}")
                     DebugLog.write("DIAG tes SOCKS->server: ${coreManager.socksSelfTest()}")
@@ -191,6 +195,7 @@ class JefzVpnService : VpnService() {
     }
 
     private fun disconnect() {
+        diagJob?.cancel()
         speedJob?.cancel()
         speed.value = SpeedStats()
         coreManager.stop()

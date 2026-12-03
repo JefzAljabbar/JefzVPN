@@ -8,39 +8,63 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jefz.jefzvpn.core.DebugLog
+import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Panel log layar penuh (bukan bottom sheet modal), update otomatis tiap detik.
+ * Tombol Start/Stop mengambang digambar di atas panel ini oleh JefzVpnApp,
+ * jadi VPN bisa dihidupkan/dimatikan sambil log tetap terlihat.
+ */
 @Composable
 fun LogViewerSheet(onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var logText by remember { mutableStateOf(DebugLog.read()) }
+    val scroll = rememberScrollState()
+    var follow by remember { mutableStateOf(true) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            val fresh = DebugLog.read()
+            if (fresh != logText) logText = fresh
+        }
+    }
+    // Ikuti log terbaru hanya kalau pengguna tidak sedang menggulir ke atas.
+    LaunchedEffect(scroll.isScrollInProgress) {
+        if (!scroll.isScrollInProgress) follow = scroll.value >= scroll.maxValue - 150
+    }
+    LaunchedEffect(logText) {
+        if (follow) scroll.scrollTo(scroll.maxValue)
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Log Aplikasi", style = MaterialTheme.typography.titleMedium)
+                Text("Log (live)", style = MaterialTheme.typography.titleMedium)
                 Row {
-                    TextButton(onClick = { logText = DebugLog.read() }) { Text("Refresh") }
                     TextButton(onClick = { clipboard.setText(AnnotatedString(logText)) }) { Text("Copy") }
                     TextButton(onClick = { DebugLog.clear(); logText = DebugLog.read() }) { Text("Hapus") }
+                    TextButton(onClick = onDismiss) { Text("Tutup") }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            SelectionContainer {
+            SelectionContainer(modifier = Modifier.weight(1f)) {
                 Text(
                     text = logText,
-                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(400.dp)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scroll)
+                        .padding(bottom = 88.dp) // ruang untuk tombol Start/Stop mengambang
                 )
             }
         }

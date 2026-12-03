@@ -14,6 +14,17 @@ import java.io.File
  */
 class AppSettingsRepository(context: Context) {
 
+    private val prefs = context.getSharedPreferences("jefzvpn_prefs", Context.MODE_PRIVATE)
+
+    /** Mux xray (multiplex banyak koneksi dalam 1 tunnel). Default mati. Berlaku saat connect berikutnya. */
+    private val _muxEnabled = MutableStateFlow(prefs.getBoolean("mux", false))
+    val muxEnabled: StateFlow<Boolean> = _muxEnabled
+
+    fun setMux(enabled: Boolean) {
+        _muxEnabled.value = enabled
+        prefs.edit().putBoolean("mux", enabled).apply()
+    }
+
     private val file = File(context.filesDir, "excluded_apps.json")
     private val gson = Gson()
 
