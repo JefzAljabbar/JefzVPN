@@ -21,12 +21,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JNI_DIR="$ROOT_DIR/app/src/main/jniLibs"
 WORK_DIR="$(mktemp -d)"
 
-# abi -> GOARCH (dan GOARM khusus armeabi-v7a)
+# Go hanya mendukung cross-compile GOOS=android TANPA cgo untuk arch arm64.
+# Untuk armeabi-v7a/x86/x86_64, Go butuh external (cgo) linking -> perlu Android NDK
+# per-arch toolchain, yang jauh lebih kompleks & rapuh di CI. Karena hampir semua
+# HP modern (2017+) sudah arm64-v8a, untuk sekarang kita build arch ini saja.
 declare -A GOARCH_MAP=(
   [arm64-v8a]="arm64"
-  [armeabi-v7a]="arm"
-  [x86]="386"
-  [x86_64]="amd64"
 )
 
 echo ">> Clone Xray-core @ $XRAY_TAG"

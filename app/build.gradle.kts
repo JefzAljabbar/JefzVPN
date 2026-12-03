@@ -22,6 +22,13 @@ android {
         versionName = versionProps.getProperty("versionName")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Binary core (xray-core/tun2socks) untuk sekarang hanya dibuild untuk arm64-v8a
+        // (lihat scripts/build_core.sh). Batasi APK ke arch ini supaya tidak terpasang
+        // di device yang tidak punya binary core-nya (akan gagal connect kalau dipaksa).
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     // Signing diambil dari env var yang disuplai GitHub Actions (lihat .github/workflows/build.yml).

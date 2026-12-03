@@ -32,6 +32,11 @@ dibuat untuk dipakai dengan server milik sendiri. Fokus utama: performa jaringan
 > jadi — karena kedua proyek itu tidak merilis binary Android yang predictable
 > namanya. Kalau mau pin ke versi tertentu, ubah `XRAY_TAG` / `TUN2SOCKS_TAG` di
 > awal script tersebut.
+>
+> **Saat ini APK hanya dibuild untuk `arm64-v8a`** (HP keluaran 2017 ke atas,
+> mayoritas device sekarang). Arsitektur lain (armeabi-v7a/x86) butuh Android NDK
+> untuk cross-compile cgo — bisa ditambahkan belakangan kalau memang dibutuhkan,
+> tinggal bilang saja.
 
 ## Struktur proyek
 ```
