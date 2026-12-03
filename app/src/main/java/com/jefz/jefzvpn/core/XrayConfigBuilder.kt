@@ -84,49 +84,26 @@ object XrayConfigBuilder {
         return root.toString()
     }
 
+    // Format flat (Xray 25+/26): address/port/id langsung di settings. Format lama
+    // (vnext/servers) sudah dihapus dan menyebabkan "Trojan server address is not set".
     private fun buildProtocolSettings(c: ServerConfig): JSONObject = when (c.protocol) {
-        Protocol.VMESS -> JSONObject().put(
-            "vnext", JSONArray().put(
-                JSONObject().apply {
-                    put("address", c.address)
-                    put("port", c.port)
-                    put(
-                        "users", JSONArray().put(
-                            JSONObject().apply {
-                                put("id", c.uuidOrPassword)
-                                put("alterId", c.alterId)
-                                put("security", c.security)
-                            }
-                        )
-                    )
-                }
-            )
-        )
-        Protocol.VLESS -> JSONObject().put(
-            "vnext", JSONArray().put(
-                JSONObject().apply {
-                    put("address", c.address)
-                    put("port", c.port)
-                    put(
-                        "users", JSONArray().put(
-                            JSONObject().apply {
-                                put("id", c.uuidOrPassword)
-                                put("encryption", "none")
-                            }
-                        )
-                    )
-                }
-            )
-        )
-        Protocol.TROJAN -> JSONObject().put(
-            "servers", JSONArray().put(
-                JSONObject().apply {
-                    put("address", c.address)
-                    put("port", c.port)
-                    put("password", c.uuidOrPassword)
-                }
-            )
-        )
+        Protocol.VMESS -> JSONObject().apply {
+            put("address", c.address)
+            put("port", c.port)
+            put("id", c.uuidOrPassword)
+            put("security", c.security)
+        }
+        Protocol.VLESS -> JSONObject().apply {
+            put("address", c.address)
+            put("port", c.port)
+            put("id", c.uuidOrPassword)
+            put("encryption", "none")
+        }
+        Protocol.TROJAN -> JSONObject().apply {
+            put("address", c.address)
+            put("port", c.port)
+            put("password", c.uuidOrPassword)
+        }
     }
 
     private fun buildStreamSettings(c: ServerConfig): JSONObject {
