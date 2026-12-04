@@ -20,19 +20,11 @@ android {
         targetSdk = 34
         versionCode = versionProps.getProperty("versionCode").toInt()
         versionName = versionProps.getProperty("versionName")
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Binary core (xray-core/hev-socks5-tunnel) untuk sekarang hanya dibuild untuk arm64-v8a
-        // (lihat scripts/build_core.sh). Batasi APK ke arch ini supaya tidak terpasang
-        // di device yang tidak punya binary core-nya (akan gagal connect kalau dipaksa).
         ndk {
             abiFilters += "arm64-v8a"
         }
     }
 
-    // Signing diambil dari env var yang disuplai GitHub Actions (lihat .github/workflows/build.yml).
-    // Keystore yang SAMA dipakai di setiap release -> update bisa dipasang tanpa uninstall.
     signingConfigs {
         create("release") {
             val ksPath = System.getenv("JEFZVPN_KEYSTORE_PATH")
@@ -69,7 +61,6 @@ android {
 
     buildFeatures {
         compose = true
-        viewBinding = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
@@ -89,19 +80,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.1")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.navigation:navigation-compose:2.7.7")
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-
-    // Scan QR config (vmess://, vless://, trojan://, ss://)
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-
-    // Parsing JSON config Xray
     implementation("com.google.code.gson:gson:2.11.0")
-
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

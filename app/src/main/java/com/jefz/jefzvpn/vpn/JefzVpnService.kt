@@ -14,6 +14,8 @@ import com.jefz.jefzvpn.JefzVpnApp
 import com.jefz.jefzvpn.MainActivity
 import com.jefz.jefzvpn.R
 import com.jefz.jefzvpn.core.DebugLog
+import com.jefz.jefzvpn.core.Network
+import com.jefz.jefzvpn.data.AppSettingsRepository
 import com.jefz.jefzvpn.core.ServerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,23 +86,13 @@ class JefzVpnService : VpnService() {
 
     private fun connect(config: ServerConfig) {
         state.value = VpnState.CONNECTING
-        DebugLog.write("connect() mulai untuk server ${config.displayName} (${config.protocol})")
+        DebugLog.write("connect: ${config.displayName} (${config.protocol})")
         scope.launch {
             try {
-                DebugLog.write("startXray...")
                 val settings = (application as JefzVpnApp).appSettings
-                val earlyData = config.network == com.jefz.jefzvpn.core.Network.WS &&
-                    !settings.isEarlyDataBroken(config.id)
-                DebugLog.write("earlyData=$earlyData")
-                val xrayOk = coreManager.startXray(config, earlyData)
-                DebugLog.write("startXray hasil=$xrayOk")
-                if (!xrayOk) {
-                    state.value = VpnState.ERROR
-                    stopSelf()
-                    return@launch
-                }
+                val earlyData = config.network == Network.WS && !settings.isEarlyDataBroken(config.id)
+                if (!coreManager.startXray(config, earlyData)) return@launch fail("xray gagal start")
 
-                DebugLog.write("membangun VPN Builder...")
                 val builder = Builder()
                     .setSession("JefzVPN")
                     .setMtu(1500)
@@ -108,82 +100,47 @@ class JefzVpnService : VpnService() {
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("8.8.8.8")
                     .addRoute("0.0.0.0", 0)
-
-                // Hindari loop: paket menuju server tunnel sendiri harus lewat jaringan asli,
-                // bukan masuk lagi ke TUN.
-                builder.allowFamily(android.system.OsConstants.AF_INET)
-
-                // WAJIB: xray berjalan di UID app ini. Tanpa pengecualian, koneksinya ke
-                // server tunnel masuk lagi ke TUN (loop) dan tidak ada trafik yang lewat.
-                try {
-                    builder.addDisallowedApplication(packageName)
-                } catch (e: Exception) {
-                    DebugLog.write("Gagal exclude app sendiri: ${e.message}")
-                }
-
-                // Split-tunneling: aplikasi yang dipilih user di pengaturan tetap pakai
-                // jaringan asli, tidak lewat tunnel sama sekali.
-                val excluded = (application as JefzVpnApp).appSettings.excludedPackages.value
-                excluded.forEach { pkg ->
+                // xray berjalan di UID app ini: wajib dikecualikan agar tidak loop ke TUN.
+                (settings.excludedPackages.value + packageName).forEach { pkg ->
                     try {
                         builder.addDisallowedApplication(pkg)
                     } catch (e: Exception) {
-                        DebugLog.write("Skip exclude app $pkg: ${e.message}")
+                        DebugLog.write("skip exclude $pkg: ${e.message}")
                     }
                 }
-
-                DebugLog.write("establish()...")
                 tunInterface = builder.establish()
-                val fd = tunInterface?.fd
-                DebugLog.write("establish() hasil fd=$fd")
-                if (fd == null) {
-                    state.value = VpnState.ERROR
-                    stopSelf()
-                    return@launch
-                }
-
-                DebugLog.write("startTun fd=$fd...")
-                val tunOk = coreManager.startTun(fd)
-                DebugLog.write("startTun hasil=$tunOk")
-                if (!tunOk) {
-                    state.value = VpnState.ERROR
-                    stopSelf()
-                    return@launch
-                }
+                val fd = tunInterface?.fd ?: return@launch fail("establish gagal")
+                if (!coreManager.startTun(fd)) return@launch fail("hev gagal start")
 
                 state.value = VpnState.CONNECTED
                 startForeground(NOTIF_ID, buildNotification(connecting = false))
                 startSpeedTracking()
-                DebugLog.write("CONNECTED")
+                DebugLog.write("CONNECTED earlyData=$earlyData")
                 diagJob?.cancel()
-                diagJob = scope.launch {
-                    delay(2500)
-                    DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()}")
-                    var socks = coreManager.socksSelfTest()
-                    DebugLog.write("DIAG tes SOCKS->server: $socks")
-                    if (earlyData && !socks.startsWith("OK")) {
-                        // Server mungkin tidak mendukung early data: coba ulang tanpa itu.
-                        DebugLog.write("DIAG early data diduga gagal, xray dimulai ulang tanpa early data")
-                        coreManager.restartXray(config, false)
-                        delay(1500)
-                        socks = coreManager.socksSelfTest()
-                        DebugLog.write("DIAG tes ulang tanpa early data: $socks")
-                        if (socks.startsWith("OK")) {
-                            settings.setEarlyDataBroken(config.id, true)
-                            DebugLog.write("DIAG early data dimatikan permanen untuk server ini")
-                        }
-                    }
-                    DebugLog.write("DIAG tes DNS via xray: ${coreManager.dnsSelfTest()}")
-                    delay(20000)
-                    DebugLog.write("DIAG xray hidup=${coreManager.xrayAlive()} (T+20s)")
-                    DebugLog.write("DIAG xray.log:\n${coreManager.xrayLogTail(25)}")
-                    DebugLog.write("DIAG hev.log:\n${coreManager.hevLogTail(30)}")
-                }
+                if (earlyData) diagJob = scope.launch { checkEarlyData(config, settings) }
             } catch (e: Throwable) {
-                DebugLog.write("ERROR saat connect(): ${e.stackTraceToString()}")
-                state.value = VpnState.ERROR
-                stopSelf()
+                fail("ERROR: ${e.stackTraceToString()}")
             }
+        }
+    }
+
+    private fun fail(msg: String) {
+        DebugLog.write(msg)
+        state.value = VpnState.ERROR
+        stopSelf()
+    }
+
+    /** Server tanpa dukungan early data: restart xray tanpa itu dan ingat untuk seterusnya. */
+    private suspend fun checkEarlyData(config: ServerConfig, settings: AppSettingsRepository) {
+        delay(2500)
+        val r = coreManager.socksSelfTest()
+        if (r.startsWith("OK")) return
+        DebugLog.write("early data gagal ($r), uji ulang tanpa early data\n${coreManager.xrayLogTail()}")
+        coreManager.restartXray(config, false)
+        delay(1500)
+        if (coreManager.socksSelfTest().startsWith("OK")) {
+            settings.setEarlyDataBroken(config.id, true)
+            DebugLog.write("early data dimatikan untuk server ini")
         }
     }
 

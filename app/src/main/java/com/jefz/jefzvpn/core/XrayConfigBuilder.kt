@@ -18,7 +18,7 @@ object XrayConfigBuilder {
     fun build(config: ServerConfig, earlyData: Boolean = false): String {
         val root = JSONObject()
         // access log dimatikan: menulis 1 baris per koneksi memakan I/O tanpa manfaat saat berjalan normal.
-        root.put("log", JSONObject().put("loglevel", "warning").put("access", "none"))
+        root.put("log", JSONObject().put("loglevel", "error").put("access", "none"))
 
         // Inbound lokal yang dibaca hev-socks5-tunnel
         val inbound = JSONObject().apply {
@@ -119,7 +119,7 @@ object XrayConfigBuilder {
                 "levels",
                 JSONObject().put(
                     "0",
-                    JSONObject().put("bufferSize", 512)
+                    JSONObject().put("bufferSize", 256)
                 )
             )
         )
