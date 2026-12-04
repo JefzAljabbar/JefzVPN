@@ -70,7 +70,7 @@ class CoreManager(private val context: Context) {
         val f = File(context.filesDir, "xray.log")
         java.io.RandomAccessFile(f, "r").use { r ->
             if (r.length() < logOffset) logOffset = 0
-            val buf = ByteArray((r.length() - logOffset).toInt().coerceIn(0, 6000))
+            val buf = ByteArray((r.length() - logOffset).toInt().coerceIn(0, 24000))
             r.seek(logOffset)
             r.readFully(buf)
             logOffset += buf.size

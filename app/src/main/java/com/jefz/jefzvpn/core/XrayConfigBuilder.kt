@@ -20,7 +20,7 @@ object XrayConfigBuilder {
         // access log dimatikan: menulis 1 baris per koneksi memakan I/O tanpa manfaat saat berjalan normal.
         root.put(
             "log",
-            if (debug) JSONObject().put("loglevel", "warning")
+            if (debug) JSONObject().put("loglevel", "info")
             else JSONObject().put("loglevel", "error").put("access", "none")
         )
 
@@ -72,11 +72,12 @@ object XrayConfigBuilder {
         }
         // Jangan pakai 1.1.1.1: server berbasis Cloudflare Worker tidak bisa connect ke IP
         // Cloudflare (dibalas HTTP error -> "failed to read response length").
-        dnsServers.put("tcp://8.8.8.8").put("tcp://9.9.9.9")
+        // DoH (HTTP/2) memakai 1 koneksi tunnel yang dipakai ulang untuk semua query, jauh lebih hemat
+        // daripada membuka koneksi WS baru per query (3-4 RTT). tcp:// hanya cadangan bila DoH gagal.
+        dnsServers.put("https://8.8.8.8/dns-query").put("tcp://9.9.9.9")
         root.put(
             "dns",
             JSONObject().put("servers", dnsServers).put("queryStrategy", "UseIPv4")
-                .put("enableParallelQuery", true)
         )
         val block = JSONObject().apply {
             put("tag", "block")

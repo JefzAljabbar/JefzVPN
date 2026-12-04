@@ -130,7 +130,7 @@ class JefzVpnService : VpnService() {
                 if (debug) {
                     debugJob = scope.launch {
                         while (isActive) {
-                            delay(3000)
+                            delay(2000)
                             val t = coreManager.drainXrayLog()
                             if (t.isNotBlank()) DebugLog.write("xray:\n$t")
                         }
