@@ -6,9 +6,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.jefz.jefzvpn.core.DebugLog
+import com.jefz.jefzvpn.ui.AppTheme
+import com.jefz.jefzvpn.ui.JefzTheme
 import com.jefz.jefzvpn.ui.JefzVpnApp as JefzVpnRoot
 import com.jefz.jefzvpn.vpn.JefzVpnService
 
@@ -31,17 +33,18 @@ class MainActivity : ComponentActivity() {
         // Jika app dibuka dari link vmess://, vless://, trojan://, link akan ditangani di JefzVpnRoot.
         val sharedLink = intent?.dataString
 
+        val app = application as JefzVpnApp
         setContent {
-            MaterialTheme {
-                Surface {
-                    JefzVpnRoot(
-                        repository = (application as JefzVpnApp).repository,
-                        appSettings = (application as JefzVpnApp).appSettings,
-                        incomingLink = sharedLink,
-                        onRequestConnect = { serverId -> requestVpnPermissionThenConnect(serverId) },
-                        onDisconnect = { stopVpn() }
-                    )
-                }
+            val theme by app.appSettings.theme.collectAsState()
+            JefzTheme(AppTheme.values()[theme]) {
+                JefzVpnRoot(
+                    repository = app.repository,
+                    appSettings = app.appSettings,
+                    usage = app.usage,
+                    incomingLink = sharedLink,
+                    onRequestConnect = { serverId -> requestVpnPermissionThenConnect(serverId) },
+                    onDisconnect = { stopVpn() }
+                )
             }
         }
     }

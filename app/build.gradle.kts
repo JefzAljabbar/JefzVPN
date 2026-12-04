@@ -20,6 +20,7 @@ android {
         targetSdk = 34
         versionCode = versionProps.getProperty("versionCode").toInt()
         versionName = versionProps.getProperty("versionName")
+        resourceConfigurations += listOf("en", "id")
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -70,6 +71,7 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
     }
 }
 
