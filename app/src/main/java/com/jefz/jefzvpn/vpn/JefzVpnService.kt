@@ -20,8 +20,6 @@ import com.jefz.jefzvpn.JefzVpnApp
 import com.jefz.jefzvpn.MainActivity
 import com.jefz.jefzvpn.R
 import com.jefz.jefzvpn.core.DebugLog
-import com.jefz.jefzvpn.core.Network
-import com.jefz.jefzvpn.data.AppSettingsRepository
 import com.jefz.jefzvpn.core.ServerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +57,6 @@ class JefzVpnService : VpnService() {
     private lateinit var coreManager: CoreManager
     private val scope = CoroutineScope(Dispatchers.IO)
     private var speedJob: kotlinx.coroutines.Job? = null
-    private var diagJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -102,8 +99,7 @@ class JefzVpnService : VpnService() {
         scope.launch {
             try {
                 val settings = (application as JefzVpnApp).appSettings
-                val earlyData = config.network == Network.WS && !settings.isEarlyDataBroken(config.id)
-                if (!coreManager.startXray(config, earlyData)) return@launch fail("xray gagal start")
+                if (!coreManager.startXray(config)) return@launch fail("xray gagal start")
 
                 val builder = Builder()
                     .setSession("JefzVPN")
@@ -127,9 +123,7 @@ class JefzVpnService : VpnService() {
                 state.value = VpnState.CONNECTED
                 startForeground(NOTIF_ID, buildNotification(connecting = false))
                 startSpeedTracking()
-                DebugLog.write("CONNECTED earlyData=$earlyData")
-                diagJob?.cancel()
-                if (earlyData) diagJob = scope.launch { checkEarlyData(config, settings) }
+                DebugLog.write("CONNECTED")
             } catch (e: Throwable) {
                 fail("ERROR: ${e.stackTraceToString()}")
             }
@@ -140,20 +134,6 @@ class JefzVpnService : VpnService() {
         DebugLog.write(msg)
         state.value = VpnState.ERROR
         stopSelf()
-    }
-
-    /** Server tanpa dukungan early data: restart xray tanpa itu dan ingat untuk seterusnya. */
-    private suspend fun checkEarlyData(config: ServerConfig, settings: AppSettingsRepository) {
-        delay(2500)
-        val r = coreManager.socksSelfTest()
-        if (r.startsWith("OK")) return
-        DebugLog.write("early data gagal ($r), uji ulang tanpa early data\n${coreManager.xrayLogTail()}")
-        coreManager.restartXray(config, false)
-        delay(1500)
-        if (coreManager.socksSelfTest().startsWith("OK")) {
-            settings.setEarlyDataBroken(config.id, true)
-            DebugLog.write("early data dimatikan untuk server ini")
-        }
     }
 
     /**
@@ -192,7 +172,6 @@ class JefzVpnService : VpnService() {
     }
 
     private fun disconnect() {
-        diagJob?.cancel()
         speedJob?.cancel()
         speed.value = SpeedStats()
         (application as JefzVpnApp).usage.flush()
@@ -250,22 +229,23 @@ class JefzVpnService : VpnService() {
 
     private fun speedIcon(bytesPerSec: Long): Bitmap {
         val kb = bytesPerSec / 1024.0
+        // Angka maksimal 3 karakter, font monospace, rata kanan -> posisi digit tidak bergeser-geser.
         val (num, unit) = when {
             kb < 1000 -> String.format(Locale.US, "%.0f", kb) to "K"
-            kb < 102_400 -> String.format(Locale.US, "%.1f", kb / 1024.0) to "M"
-            else -> String.format(Locale.US, "%.0f", kb / 1024.0) to "M"
+            kb < 10_240 -> String.format(Locale.US, "%.1f", kb / 1024.0) to "M"
+            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) to "M"
         }
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            typeface = Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            textSize = 50f
         }
-        p.textSize = if (num.length > 3) 46f else 62f
-        c.drawText(num, 48f, 54f, p)
-        p.textSize = 36f
-        c.drawText(unit, 48f, 92f, p)
+        c.drawText(num, 92f, 52f, p)
+        p.textSize = 38f
+        c.drawText(unit, 92f, 92f, p)
         return bmp
     }
 }

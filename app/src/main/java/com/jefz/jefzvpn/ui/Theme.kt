@@ -1,6 +1,16 @@
 package com.jefz.jefzvpn.ui
 
 import android.app.Activity
+import android.os.Build
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,26 +79,16 @@ fun JefzTheme(theme: AppTheme, content: @Composable () -> Unit) {
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
-        window.statusBarColor = if (theme == AppTheme.GLASS) 0xFF071B2E.toInt() else scheme.background.toArgb()
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = theme == AppTheme.LIGHT
+        // Layar penuh: latar tema memanjang sampai ke belakang status bar & navigation bar.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        val ctrl = WindowCompat.getInsetsController(window, view)
+        ctrl.isAppearanceLightStatusBars = theme == AppTheme.LIGHT
+        ctrl.isAppearanceLightNavigationBars = theme == AppTheme.LIGHT
     }
-    val bg = if (theme == AppTheme.GLASS) {
-        Modifier
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF071B2E), Color(0xFF0B4F6C), Color(0xFF14808F), Color(0xFF0A3558))
-                )
-            )
-            .drawBehind {
-                val r = size.width * 0.9f
-                val a = Offset(size.width * 0.1f, size.height * 0.12f)
-                val b = Offset(size.width * 0.9f, size.height * 0.85f)
-                drawCircle(Brush.radialGradient(listOf(Color(0x5547E3FF), Color.Transparent), a, r), r, a)
-                drawCircle(Brush.radialGradient(listOf(Color(0x4430C9B5), Color.Transparent), b, r), r, b)
-            }
-    } else {
-        Modifier.background(scheme.background)
-    }
+    val bg = if (theme == AppTheme.GLASS) glassBackground() else Modifier.background(scheme.background)
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalGlass provides (theme == AppTheme.GLASS)) {
             Box(Modifier.fillMaxSize().then(bg)) {
@@ -100,5 +100,30 @@ fun JefzTheme(theme: AppTheme, content: @Composable () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** Latar kaca/air: gradasi dasar + 3 gumpalan cahaya yang bergerak sangat pelan (siklus 28 dtk). */
+@Composable
+private fun glassBackground(): Modifier {
+    val t = rememberInfiniteTransition(label = "glass")
+    val phase by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase"
+    )
+    return Modifier.drawBehind {
+        val w = size.width
+        val h = size.height
+        val a = phase * 2f * Math.PI.toFloat()
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF071B2E), Color(0xFF0B3C5D), Color(0xFF0A2A43))))
+        fun blob(cx: Float, cy: Float, r: Float, c: Color) {
+            val o = Offset(cx, cy)
+            drawCircle(Brush.radialGradient(listOf(c, Color.Transparent), o, r), r, o)
+        }
+        blob(w * (0.25f + 0.18f * cos(a)), h * (0.20f + 0.10f * sin(a)), w * 0.95f, Color(0x6647E3FF))
+        blob(w * (0.80f + 0.14f * cos(a + 2.1f)), h * (0.60f + 0.12f * sin(a + 1.3f)), w * 1.05f, Color(0x5530C9B5))
+        blob(w * (0.40f + 0.22f * sin(a + 4.0f)), h * (0.92f + 0.08f * cos(a)), w * 0.85f, Color(0x558A7BFF))
     }
 }

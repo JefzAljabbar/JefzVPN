@@ -15,7 +15,7 @@ object XrayConfigBuilder {
 
     const val SOCKS_PORT = 10808
 
-    fun build(config: ServerConfig, earlyData: Boolean = false): String {
+    fun build(config: ServerConfig): String {
         val root = JSONObject()
         // access log dimatikan: menulis 1 baris per koneksi memakan I/O tanpa manfaat saat berjalan normal.
         root.put("log", JSONObject().put("loglevel", "error").put("access", "none"))
@@ -34,7 +34,7 @@ object XrayConfigBuilder {
             put("tag", "proxy")
             put("protocol", config.protocol.name.lowercase())
             put("settings", buildProtocolSettings(config))
-            put("streamSettings", buildStreamSettings(config, earlyData))
+            put("streamSettings", buildStreamSettings(config))
         }
         val direct = JSONObject().apply {
             put("tag", "direct")
@@ -119,7 +119,7 @@ object XrayConfigBuilder {
                 "levels",
                 JSONObject().put(
                     "0",
-                    JSONObject().put("bufferSize", 256)
+                    JSONObject().put("bufferSize", 512)
                 )
             )
         )
@@ -149,7 +149,7 @@ object XrayConfigBuilder {
         }
     }
 
-    private fun buildStreamSettings(c: ServerConfig, earlyData: Boolean): JSONObject {
+    private fun buildStreamSettings(c: ServerConfig): JSONObject {
         val stream = JSONObject()
         val netName = when (c.network) {
             Network.WS -> "ws"
@@ -180,13 +180,7 @@ object XrayConfigBuilder {
             Network.WS -> stream.put(
                 "wsSettings", JSONObject().apply {
                     put("path", c.path.ifBlank { "/" })
-                    if (c.host.isNotBlank()) put("host", c.host)
-                    // Early data (0-RTT): data pertama (header trojan + request awal) ikut dikirim
-                    // di handshake WebSocket, menghemat 1 round-trip per koneksi baru.
-                    if (earlyData) {
-                        put("maxEarlyData", 2048)
-                        put("earlyDataHeaderName", "Sec-WebSocket-Protocol")
-                    }
+                    if (c.host.isNotBlank()) put("headers", JSONObject().put("Host", c.host))
                 }
             )
             Network.GRPC -> stream.put(

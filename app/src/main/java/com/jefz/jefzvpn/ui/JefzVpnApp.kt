@@ -11,14 +11,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -35,7 +34,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -73,6 +71,13 @@ fun JefzVpnApp(
     val usageSummary by usage.summary.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val glass = LocalGlass.current
+    // Tema kaca: tanpa bayangan (container transparan membuat bayangan tampak seperti tombol ganda), diganti garis tepi.
+    val fabElevation = if (glass) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
+    else FloatingActionButtonDefaults.elevation()
+    val glassEdge = Color.White.copy(alpha = 0.35f)
+    fun Modifier.fabEdge(shape: androidx.compose.ui.graphics.Shape): Modifier =
+        if (glass) this.border(1.dp, glassEdge, shape) else this
 
     var showAddSheet by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<ServerConfig?>(null) }
@@ -127,15 +132,7 @@ fun JefzVpnApp(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             // Geser kanan -> kiri membuka log.
-            modifier = Modifier.pointerInput(Unit) {
-                var total = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { total = 0f },
-                    onDragEnd = { if (total < -150f) showLog = true },
-                    onDragCancel = { total = 0f },
-                    onHorizontalDrag = { _, d -> total += d }
-                )
-            },
+            modifier = Modifier.onHorizontalSwipe(toLeft = true) { showLog = true },
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
@@ -144,9 +141,6 @@ fun JefzVpnApp(
                     actions = {
                         IconButton(onClick = { appSettings.cycleTheme() }) {
                             Icon(Icons.Filled.Palette, contentDescription = "Tema")
-                        }
-                        IconButton(onClick = { showLog = true }) {
-                            Icon(Icons.Filled.BugReport, contentDescription = "Log")
                         }
                     }
                 )
@@ -201,12 +195,14 @@ fun JefzVpnApp(
             icon = { Icon(if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null) },
             text = { Text(if (running) "Stop" else "Start") },
             containerColor = if (running) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+            elevation = fabElevation,
+            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(16.dp)
+                .fabEdge(FloatingActionButtonDefaults.extendedFabShape)
         )
 
         // Tombol +: buka/tutup menu (scan QR, split tunneling, tambah server). Di halaman log jadi hapus log.
         Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -219,26 +215,33 @@ fun JefzVpnApp(
                     SmallFloatingActionButton(onClick = {
                         dialOpen = false
                         qrLauncher.launch(ScanOptions().setPrompt("Arahkan ke QR config").setBeepEnabled(false))
-                    }) { Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan QR") }
+                    }, elevation = fabElevation, modifier = Modifier.fabEdge(FloatingActionButtonDefaults.smallShape)
+                    ) { Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan QR") }
                     SmallFloatingActionButton(onClick = {
                         dialOpen = false
                         showExcludeSheet = true
-                    }) { Icon(Icons.Filled.CallSplit, contentDescription = "Split tunneling") }
+                    }, elevation = fabElevation, modifier = Modifier.fabEdge(FloatingActionButtonDefaults.smallShape)
+                    ) { Icon(Icons.Filled.CallSplit, contentDescription = "Split tunneling") }
                     SmallFloatingActionButton(onClick = {
                         dialOpen = false
                         editingServer = null
                         showAddSheet = true
-                    }) { Icon(Icons.Filled.Dns, contentDescription = "Tambah server") }
+                    }, elevation = fabElevation, modifier = Modifier.fabEdge(FloatingActionButtonDefaults.smallShape)
+                    ) { Icon(Icons.Filled.Dns, contentDescription = "Tambah server") }
                 }
             }
-            FloatingActionButton(onClick = {
-                if (showLog) {
-                    DebugLog.clear()
-                    clearTick++
-                } else {
-                    dialOpen = !dialOpen
-                }
-            }) {
+            FloatingActionButton(
+                onClick = {
+                    if (showLog) {
+                        DebugLog.clear()
+                        clearTick++
+                    } else {
+                        dialOpen = !dialOpen
+                    }
+                },
+                elevation = fabElevation,
+                modifier = Modifier.fabEdge(FloatingActionButtonDefaults.shape)
+            ) {
                 Icon(
                     when {
                         showLog -> Icons.Filled.Delete

@@ -16,13 +16,6 @@ class AppSettingsRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("jefzvpn_prefs", Context.MODE_PRIVATE)
 
-    /** Early data (WS 0-RTT) pernah gagal untuk server ini -> jangan dipakai lagi. */
-    fun isEarlyDataBroken(serverId: String): Boolean = prefs.getBoolean("ed_broken_$serverId", false)
-
-    fun setEarlyDataBroken(serverId: String, broken: Boolean) {
-        prefs.edit().putBoolean("ed_broken_$serverId", broken).apply()
-    }
-
     /** 0 = Dark, 1 = Light, 2 = Glass. */
     val theme = MutableStateFlow(prefs.getInt("theme", 0))
 

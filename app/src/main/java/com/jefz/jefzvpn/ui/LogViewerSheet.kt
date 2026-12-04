@@ -1,6 +1,5 @@
 package com.jefz.jefzvpn.ui
 
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -9,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -42,15 +40,7 @@ fun LogViewerSheet(clearTick: Int, onClose: () -> Unit) {
     }
 
     Surface(
-        modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-            var total = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { total = 0f },
-                onDragEnd = { if (total > 150f) onClose() },
-                onDragCancel = { total = 0f },
-                onHorizontalDrag = { _, d -> total += d }
-            )
-        },
+        modifier = Modifier.fillMaxSize().onHorizontalSwipe(toLeft = false) { onClose() },
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
