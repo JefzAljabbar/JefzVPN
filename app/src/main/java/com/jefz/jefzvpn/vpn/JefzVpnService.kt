@@ -57,6 +57,7 @@ class JefzVpnService : VpnService() {
     private lateinit var coreManager: CoreManager
     private val scope = CoroutineScope(Dispatchers.IO)
     private var speedJob: kotlinx.coroutines.Job? = null
+    private var debugJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -99,7 +100,8 @@ class JefzVpnService : VpnService() {
         scope.launch {
             try {
                 val settings = (application as JefzVpnApp).appSettings
-                if (!coreManager.startXray(config)) return@launch fail("xray gagal start")
+                val debug = settings.debug.value
+                if (!coreManager.startXray(config, debug)) return@launch fail("xray gagal start")
 
                 val builder = Builder()
                     .setSession("JefzVPN")
@@ -123,7 +125,17 @@ class JefzVpnService : VpnService() {
                 state.value = VpnState.CONNECTED
                 startForeground(NOTIF_ID, buildNotification(connecting = false))
                 startSpeedTracking()
-                DebugLog.write("CONNECTED")
+                DebugLog.write("CONNECTED debug=$debug")
+                debugJob?.cancel()
+                if (debug) {
+                    debugJob = scope.launch {
+                        while (isActive) {
+                            delay(3000)
+                            val t = coreManager.drainXrayLog()
+                            if (t.isNotBlank()) DebugLog.write("xray:\n$t")
+                        }
+                    }
+                }
             } catch (e: Throwable) {
                 fail("ERROR: ${e.stackTraceToString()}")
             }
@@ -172,6 +184,7 @@ class JefzVpnService : VpnService() {
     }
 
     private fun disconnect() {
+        debugJob?.cancel()
         speedJob?.cancel()
         speed.value = SpeedStats()
         (application as JefzVpnApp).usage.flush()

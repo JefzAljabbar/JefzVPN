@@ -15,10 +15,14 @@ object XrayConfigBuilder {
 
     const val SOCKS_PORT = 10808
 
-    fun build(config: ServerConfig): String {
+    fun build(config: ServerConfig, debug: Boolean = false): String {
         val root = JSONObject()
         // access log dimatikan: menulis 1 baris per koneksi memakan I/O tanpa manfaat saat berjalan normal.
-        root.put("log", JSONObject().put("loglevel", "error").put("access", "none"))
+        root.put(
+            "log",
+            if (debug) JSONObject().put("loglevel", "warning")
+            else JSONObject().put("loglevel", "error").put("access", "none")
+        )
 
         // Inbound lokal yang dibaca hev-socks5-tunnel
         val inbound = JSONObject().apply {
@@ -27,6 +31,15 @@ object XrayConfigBuilder {
             put("listen", "127.0.0.1")
             put("protocol", "socks")
             put("settings", JSONObject().put("udp", true))
+            // Debug: sniffing routeOnly supaya log menampilkan nama domain (tujuan tetap IP asli).
+            if (debug) {
+                put(
+                    "sniffing",
+                    JSONObject().put("enabled", true)
+                        .put("destOverride", JSONArray().put("http").put("tls"))
+                        .put("routeOnly", true)
+                )
+            }
         }
         root.put("inbounds", JSONArray().put(inbound))
 

@@ -11,10 +11,12 @@ class CoreManager(private val context: Context) {
 
     private var xrayProcess: Process? = null
     private var tunStarted = false
+    private var logOffset = 0L
 
-    fun startXray(config: ServerConfig): Boolean {
+    fun startXray(config: ServerConfig, debug: Boolean = false): Boolean {
+        logOffset = 0
         val configFile = File(context.filesDir, "xray_config.json")
-        configFile.writeText(XrayConfigBuilder.build(config))
+        configFile.writeText(XrayConfigBuilder.build(config, debug))
         val bin = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
         if (!bin.exists()) {
             DebugLog.write("libxray.so tidak ada")
@@ -61,6 +63,21 @@ class CoreManager(private val context: Context) {
     } catch (e: Throwable) {
         DebugLog.write("Gagal start hev: ${e.message}")
         false
+    }
+
+    /** Baris baru dari xray.log sejak pemanggilan terakhir (mode debug). */
+    fun drainXrayLog(): String = try {
+        val f = File(context.filesDir, "xray.log")
+        java.io.RandomAccessFile(f, "r").use { r ->
+            if (r.length() < logOffset) logOffset = 0
+            val buf = ByteArray((r.length() - logOffset).toInt().coerceIn(0, 6000))
+            r.seek(logOffset)
+            r.readFully(buf)
+            logOffset += buf.size
+            String(buf).trim()
+        }
+    } catch (e: Exception) {
+        ""
     }
 
     fun stop() {

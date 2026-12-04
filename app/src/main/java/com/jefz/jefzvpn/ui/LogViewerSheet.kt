@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
 
 /** Panel log layar penuh, live tiap detik. Geser kiri -> kanan untuk menutup. */
 @Composable
-fun LogViewerSheet(clearTick: Int, onClose: () -> Unit) {
+fun LogViewerSheet(clearTick: Int, debug: Boolean, onDebug: (Boolean) -> Unit, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var logText by remember { mutableStateOf(DebugLog.read()) }
     val scroll = rememberScrollState()
@@ -50,7 +50,11 @@ fun LogViewerSheet(clearTick: Int, onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Log", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { clipboard.setText(AnnotatedString(logText)) }) { Text("Copy") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Debug", style = MaterialTheme.typography.labelSmall)
+                    Switch(checked = debug, onCheckedChange = onDebug, modifier = Modifier.padding(horizontal = 8.dp))
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(logText)) }) { Text("Copy") }
+                }
             }
             SelectionContainer(modifier = Modifier.weight(1f)) {
                 Text(

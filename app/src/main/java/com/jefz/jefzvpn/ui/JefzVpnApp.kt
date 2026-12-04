@@ -69,6 +69,7 @@ fun JefzVpnApp(
     val vpnState by JefzVpnService.state.collectAsState()
     val speed by JefzVpnService.speed.collectAsState()
     val usageSummary by usage.summary.collectAsState()
+    val debug by appSettings.debug.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val glass = LocalGlass.current
@@ -185,7 +186,12 @@ fun JefzVpnApp(
             enter = slideInHorizontally(initialOffsetX = { it }),
             exit = slideOutHorizontally(targetOffsetX = { it })
         ) {
-            LogViewerSheet(clearTick = clearTick, onClose = { showLog = false })
+            LogViewerSheet(
+                clearTick = clearTick,
+                debug = debug,
+                onDebug = { appSettings.setDebug(it) },
+                onClose = { showLog = false }
+            )
         }
 
         // Start/Stop mengambang: selalu di atas, termasuk di atas panel log.

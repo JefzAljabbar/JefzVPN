@@ -16,6 +16,14 @@ class AppSettingsRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("jefzvpn_prefs", Context.MODE_PRIVATE)
 
+    /** Mode debug: xray mencatat akses (nama domain) ke log. Berlaku saat connect berikutnya. */
+    val debug = MutableStateFlow(prefs.getBoolean("debug", false))
+
+    fun setDebug(on: Boolean) {
+        debug.value = on
+        prefs.edit().putBoolean("debug", on).apply()
+    }
+
     /** 0 = Dark, 1 = Light, 2 = Glass. */
     val theme = MutableStateFlow(prefs.getInt("theme", 0))
 
