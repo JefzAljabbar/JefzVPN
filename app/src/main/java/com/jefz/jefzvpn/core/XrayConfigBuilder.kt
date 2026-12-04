@@ -100,17 +100,6 @@ object XrayConfigBuilder {
                                 put("outboundTag", "dns-out")
                             }
                         )
-                        // QUIC (UDP 443, dipakai YouTube/Google) tidak diteruskan banyak server
-                        // trojan/WS -> video macet. Diblok supaya aplikasi langsung fallback ke TCP.
-                        .put(
-                            JSONObject().apply {
-                                put("type", "field")
-                                put("inboundTag", JSONArray().put("socks-in"))
-                                put("network", "udp")
-                                put("port", "443")
-                                put("outboundTag", "block")
-                            }
-                        )
                         // Jaringan lokal (LAN) tidak perlu lewat tunnel.
                         .put(
                             JSONObject().apply {
@@ -121,6 +110,17 @@ object XrayConfigBuilder {
                                         .put("192.168.0.0/16").put("127.0.0.0/8").put("169.254.0.0/16")
                                 )
                                 put("outboundTag", "direct")
+                            }
+                        )
+                        // Semua UDP selain DNS (QUIC, NTP, STUN, dll.) diblok: worker tidak bisa meneruskan
+                        // UDP, jadi tiap paket hanya membuka koneksi tunnel sia-sia dan aplikasi lebih
+                        // cepat fallback ke TCP.
+                        .put(
+                            JSONObject().apply {
+                                put("type", "field")
+                                put("inboundTag", JSONArray().put("socks-in"))
+                                put("network", "udp")
+                                put("outboundTag", "block")
                             }
                         )
                 )
