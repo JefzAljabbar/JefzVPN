@@ -81,7 +81,9 @@ class JefzVpnService : VpnService() {
                 val serverId = intent.getStringExtra(EXTRA_SERVER_ID)
                 val config = (application as JefzVpnApp).repository.servers.value
                     .firstOrNull { it.id == serverId }
-                if (config != null) {
+                if (config != null && state.value == VpnState.CONNECTED) {
+                    switchServer(config)
+                } else if (config != null) {
                     try {
                         startForeground(NOTIF_ID, buildNotification(connecting = true))
                     } catch (e: Exception) {
@@ -155,6 +157,19 @@ class JefzVpnService : VpnService() {
         }
     }
 
+    /** Ganti server saat sudah terhubung: TUN tetap, hanya xray dimulai ulang. */
+    private fun switchServer(config: ServerConfig) {
+        val app = application as JefzVpnApp
+        val yt = app.appSettings.youtubeServerId.value?.let { id ->
+            app.repository.servers.value.firstOrNull { it.id == id && it.id != config.id }
+        }
+        activeConfig = config
+        activeYt = yt
+        xrayRestarts = 0
+        DebugLog.write("ganti server: ${config.displayName} (${config.protocol}), YouTube: ${yt?.displayName ?: "-"}")
+        scope.launch { coreManager.restartXray(config, activeDebug, yt) }
+    }
+
     private fun fail(msg: String) {
         DebugLog.write(msg)
         state.value = VpnState.ERROR
@@ -169,7 +184,8 @@ class JefzVpnService : VpnService() {
         speedJob?.cancel()
         val uid = android.os.Process.myUid()
         val nm = getSystemService(NotificationManager::class.java)
-        val usage = (application as JefzVpnApp).usage
+        val app = application as JefzVpnApp
+        val usage = app.usage
         speedJob = scope.launch {
             var lastRx = TrafficStats.getUidRxBytes(uid)
             var lastTx = TrafficStats.getUidTxBytes(uid)
@@ -196,7 +212,7 @@ class JefzVpnService : VpnService() {
                         coreManager.startXray(it, activeDebug, activeYt)
                     }
                 }
-                val key = formatSpeed(down) + formatSpeed(up)
+                val key = formatSpeed(down) + formatSpeed(up) + app.appSettings.speedLayout.value
                 if (key != lastKey) {
                     lastKey = key
                     nm.notify(NOTIF_ID, buildNotification(false, down, up))
@@ -256,35 +272,45 @@ class JefzVpnService : VpnService() {
         if (connecting) {
             b.setSmallIcon(R.drawable.ic_stat_key).setContentText(getString(R.string.notif_connecting))
         } else {
-            b.setSmallIcon(IconCompat.createWithBitmap(speedIcon(down)))
+            b.setSmallIcon(IconCompat.createWithBitmap(speedIcon(down, (application as JefzVpnApp).appSettings.speedLayout.value == 1)))
                 .setContentText("↓ ${formatSpeed(down)}   ↑ ${formatSpeed(up)}")
         }
         return b.build()
     }
 
-    private fun speedIcon(bytesPerSec: Long): Bitmap {
+    /** Ukuran font TETAP (dihitung dari teks terlebar) supaya ikon tidak berubah-ubah besarnya. */
+    private fun speedIcon(bytesPerSec: Long, vertical: Boolean): Bitmap {
         val kb = bytesPerSec / 1024.0
-        val text = when {
-            kb < 1000 -> String.format(Locale.US, "%.0f/K", kb)
-            kb < 10_240 -> String.format(Locale.US, "%.1f/M", kb / 1024.0)
-            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) + "/M"
+        val (num, unit) = when {
+            kb < 1000 -> String.format(Locale.US, "%.0f", kb) to "KB/s"
+            kb < 10_240 -> String.format(Locale.US, "%.1f", kb / 1024.0) to "MB/s"
+            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) to "MB/s"
         }
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            // Font bawaan HP (font sistem pilihan pengguna), sedikit dirapatkan agar muat lebih besar.
             typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 700, false)
             else Typeface.DEFAULT_BOLD
-            textScaleX = 0.85f
-            letterSpacing = -0.04f
-            textAlign = Paint.Align.RIGHT
+            textScaleX = 0.9f
+            letterSpacing = -0.03f
+            textAlign = Paint.Align.CENTER
         }
-        // Isi bitmap sepenuhnya: ukuran mengikuti lebar teks (angka & satuan sama besar), maks. 78 px.
         p.textSize = 100f
-        val size = minOf(78f, 95f / p.measureText(text) * 100f)
-        p.textSize = size
-        c.drawText(text, 96f, (96f + size * 0.72f) / 2f, p)
+        if (vertical) {
+            // Dua baris (angka di atas, satuan di bawah), sama besar.
+            val size = minOf(46f, 94f / p.measureText("MB/s") * 100f)
+            p.textSize = size
+            val cap = size * 0.72f
+            val gap = size * 0.2f
+            val top = (96f - (2 * cap + gap)) / 2f
+            c.drawText(num, 48f, top + cap, p)
+            c.drawText(unit, 48f, top + 2 * cap + gap, p)
+        } else {
+            val size = 94f / p.measureText("888 MB/s") * 100f
+            p.textSize = size
+            c.drawText("$num $unit", 48f, (96f + size * 0.72f) / 2f, p)
+        }
         return bmp
     }
 }

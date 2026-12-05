@@ -65,6 +65,16 @@ class CoreManager(private val context: Context) {
         false
     }
 
+    /** Ganti server tanpa memutus TUN: hanya xray yang dimulai ulang. */
+    fun restartXray(config: ServerConfig, debug: Boolean, yt: ServerConfig?): Boolean {
+        xrayProcess?.destroyForcibly()
+        try {
+            xrayProcess?.waitFor()
+        } catch (_: Exception) {
+        }
+        return startXray(config, debug, yt)
+    }
+
     fun xrayAlive(): Boolean = xrayProcess?.isAlive == true
 
     /** Baris baru dari xray.log sejak pemanggilan terakhir (mode debug). */

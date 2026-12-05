@@ -24,6 +24,22 @@ class AppSettingsRepository(context: Context) {
         prefs.edit().apply { if (id == null) remove("yt_server") else putString("yt_server", id) }.apply()
     }
 
+    /** Kunci layar kontrol (cegah server/tombol terubah tak sengaja). */
+    val locked = MutableStateFlow(prefs.getBoolean("locked", false))
+
+    fun toggleLock() {
+        locked.value = !locked.value
+        prefs.edit().putBoolean("locked", locked.value).apply()
+    }
+
+    /** Susunan teks ikon kecepatan di status bar: 0 = horizontal, 1 = vertikal. */
+    val speedLayout = MutableStateFlow(prefs.getInt("speed_layout", 0))
+
+    fun toggleSpeedLayout() {
+        speedLayout.value = 1 - speedLayout.value
+        prefs.edit().putInt("speed_layout", speedLayout.value).apply()
+    }
+
     /** Mode debug: xray mencatat akses (nama domain) ke log. Berlaku saat connect berikutnya. */
     val debug = MutableStateFlow(prefs.getBoolean("debug", false))
 

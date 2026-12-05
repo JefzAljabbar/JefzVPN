@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
@@ -33,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -71,6 +74,8 @@ fun JefzVpnApp(
     val usageSummary by usage.summary.collectAsState()
     val debug by appSettings.debug.collectAsState()
     val ytServerId by appSettings.youtubeServerId.collectAsState()
+    val locked by appSettings.locked.collectAsState()
+    val speedVertical by appSettings.speedLayout.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val glass = LocalGlass.current
@@ -122,6 +127,8 @@ fun JefzVpnApp(
         if (vpnState == VpnState.CONNECTED || vpnState == VpnState.CONNECTING) {
             onDisconnect()
         } else if (id != null) {
+            DebugLog.clear()
+            clearTick++
             onRequestConnect(id)
         } else {
             errorText = "Pilih server dulu dari daftar."
@@ -144,6 +151,13 @@ fun JefzVpnApp(
                         IconButton(onClick = { appSettings.cycleTheme() }) {
                             Icon(Icons.Filled.Palette, contentDescription = "Tema")
                         }
+                        IconButton(onClick = { appSettings.toggleLock() }) {
+                            Icon(
+                                if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                contentDescription = "Kunci",
+                                tint = if (locked) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                            )
+                        }
                     }
                 )
             }
@@ -153,7 +167,9 @@ fun JefzVpnApp(
                     state = vpnState,
                     speed = speed,
                     usage = usageSummary,
-                    activeServerName = servers.firstOrNull { it.id == activeId }?.displayName
+                    activeServerName = servers.firstOrNull { it.id == activeId }?.displayName,
+                    speedVertical = speedVertical,
+                    onToggleSpeedLayout = { appSettings.toggleSpeedLayout() }
                 )
 
                 if (servers.isEmpty()) {
@@ -167,12 +183,20 @@ fun JefzVpnApp(
                                 server = server,
                                 selected = server.id == activeId,
                                 pingMs = pingResults[server.id],
-                                onSelect = { repository.setActive(server.id) },
-                                onDelete = { repository.remove(server.id) },
-                                onEdit = { editingServer = server; showAddSheet = true },
+                                locked = locked,
+                                onSelect = {
+                                    // Boleh ganti server saat terhubung: layanan hanya memulai ulang xray.
+                                    if (!locked && server.id != activeId) {
+                                        repository.setActive(server.id)
+                                        if (vpnState == VpnState.CONNECTED) onRequestConnect(server.id)
+                                    }
+                                },
+                                onDelete = { if (!locked) repository.remove(server.id) },
+                                onEdit = { if (!locked) { editingServer = server; showAddSheet = true } },
                                 onRetestPing = { testPing(server) },
                                 isYoutube = server.id == ytServerId,
                                 onToggleYoutube = {
+                                    if (!locked) {
                                     val on = server.id != ytServerId
                                     appSettings.setYoutubeServer(if (on) server.id else null)
                                     Toast.makeText(
@@ -181,6 +205,7 @@ fun JefzVpnApp(
                                         else "Server YouTube dimatikan",
                                         Toast.LENGTH_SHORT
                                     ).show()
+                                    }
                                 },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(ConfigParser.toLink(server)))
@@ -209,12 +234,13 @@ fun JefzVpnApp(
         // Start/Stop mengambang: selalu di atas, termasuk di atas panel log.
         val running = vpnState == VpnState.CONNECTED || vpnState == VpnState.CONNECTING
         ExtendedFloatingActionButton(
-            onClick = toggleVpn,
+            onClick = { if (!locked) toggleVpn() },
             icon = { Icon(if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null) },
             text = { Text(if (running) "Stop" else "Start") },
             containerColor = if (running) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
             elevation = fabElevation,
             modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(16.dp)
+                .alpha(if (locked) 0.45f else 1f)
                 .fabEdge(FloatingActionButtonDefaults.extendedFabShape)
         )
 
@@ -225,7 +251,7 @@ fun JefzVpnApp(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             AnimatedVisibility(
-                visible = dialOpen && !showLog,
+                visible = dialOpen && !showLog && !locked,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -250,15 +276,17 @@ fun JefzVpnApp(
             }
             FloatingActionButton(
                 onClick = {
-                    if (showLog) {
-                        DebugLog.clear()
-                        clearTick++
-                    } else {
-                        dialOpen = !dialOpen
+                    if (!locked) {
+                        if (showLog) {
+                            DebugLog.clear()
+                            clearTick++
+                        } else {
+                            dialOpen = !dialOpen
+                        }
                     }
                 },
                 elevation = fabElevation,
-                modifier = Modifier.fabEdge(FloatingActionButtonDefaults.shape)
+                modifier = Modifier.alpha(if (locked) 0.45f else 1f).fabEdge(FloatingActionButtonDefaults.shape)
             ) {
                 Icon(
                     when {
@@ -304,7 +332,10 @@ fun JefzVpnApp(
 }
 
 @Composable
-private fun ConnectionCard(state: VpnState, speed: SpeedStats, usage: UsageStore.Summary, activeServerName: String?) {
+private fun ConnectionCard(
+    state: VpnState, speed: SpeedStats, usage: UsageStore.Summary, activeServerName: String?,
+    speedVertical: Boolean, onToggleSpeedLayout: () -> Unit
+) {
     val (label, color) = when (state) {
         VpnState.CONNECTED -> "Terhubung" to MaterialTheme.colorScheme.primary
         VpnState.CONNECTING -> "Menghubungkan…" to MaterialTheme.colorScheme.tertiary
@@ -320,10 +351,24 @@ private fun ConnectionCard(state: VpnState, speed: SpeedStats, usage: UsageStore
                 Text(label, color = color, fontWeight = FontWeight.Bold)
                 Text(activeServerName ?: "Pilih server dari daftar", style = MaterialTheme.typography.bodySmall)
             }
-            if (state == VpnState.CONNECTED) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("↓ ${formatSpeed(speed.downBytesPerSec)}", style = MaterialTheme.typography.bodySmall)
-                    Text("↑ ${formatSpeed(speed.upBytesPerSec)}", style = MaterialTheme.typography.bodySmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (state == VpnState.CONNECTED) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("↓ ${formatSpeed(speed.downBytesPerSec)}", style = MaterialTheme.typography.bodySmall)
+                        Text("↑ ${formatSpeed(speed.upBytesPerSec)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    Text("Kecepatan", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = onToggleSpeedLayout, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(
+                        if (speedVertical) "Ikon: Vertikal" else "Ikon: Horizontal",
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
             Row(Modifier.fillMaxWidth()) {
@@ -364,6 +409,7 @@ private fun ServerRow(
     onDelete: () -> Unit,
     onEdit: () -> Unit,
     onRetestPing: () -> Unit,
+    locked: Boolean,
     isYoutube: Boolean,
     onToggleYoutube: () -> Unit,
     onCopy: () -> Unit
@@ -386,7 +432,7 @@ private fun ServerRow(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(server.displayName) },
         supportingContent = { Text("${server.protocol} · ${server.network} · ${server.address}:${server.port}") },
-        leadingContent = { RadioButton(selected = selected, onClick = onSelect) },
+        leadingContent = { RadioButton(selected = selected, onClick = onSelect, enabled = !locked) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (isYoutube) {
@@ -399,9 +445,9 @@ private fun ServerRow(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.clickable(onClick = onRetestPing)
                 )
-                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
+                IconButton(onClick = onEdit, enabled = !locked) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
                 Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
+                    IconButton(onClick = { menuOpen = true }, enabled = !locked) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(if (isYoutube) "Matikan server YouTube" else "Pakai untuk YouTube") },
@@ -420,7 +466,7 @@ private fun ServerRow(
                 }
             }
         },
-        modifier = Modifier.clickable(onClick = onSelect)
+        modifier = Modifier.clickable(enabled = !locked, onClick = onSelect)
     )
     HorizontalDivider()
 }
