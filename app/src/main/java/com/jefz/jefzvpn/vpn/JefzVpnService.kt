@@ -278,7 +278,10 @@ class JefzVpnService : VpnService() {
         return b.build()
     }
 
-    /** Ukuran font TETAP (dihitung dari teks terlebar) supaya ikon tidak berubah-ubah besarnya. */
+    /**
+     * Ukuran font TETAP (dihitung dari teks terlebar) supaya ikon tidak berubah-ubah besarnya.
+     * Tinggi huruf dimaksimalkan (atas-bawah), lebarnya dirapatkan (textScaleX) agar muat.
+     */
     private fun speedIcon(bytesPerSec: Long, vertical: Boolean): Bitmap {
         val kb = bytesPerSec / 1024.0
         val (num, unit) = when {
@@ -292,24 +295,37 @@ class JefzVpnService : VpnService() {
             color = Color.WHITE
             typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 700, false)
             else Typeface.DEFAULT_BOLD
-            textScaleX = 0.9f
-            letterSpacing = -0.03f
             textAlign = Paint.Align.CENTER
         }
-        p.textSize = 100f
+        val maxW = 95f
+        // Atur ukuran font agar tinggi huruf (cap) = capPx, lalu rapatkan lebar secukupnya agar muat.
+        fun fit(sample: String, capPx: Float): Float {
+            p.textScaleX = 1f
+            p.textSize = capPx / 0.72f
+            return minOf(1f, maxW / p.measureText(sample)).also { p.textScaleX = it }
+        }
         if (vertical) {
-            // Dua baris (angka di atas, satuan di bawah), sama besar.
-            val size = minOf(46f, 94f / p.measureText("MB/s") * 100f)
-            p.textSize = size
-            val cap = size * 0.72f
-            val gap = size * 0.2f
-            val top = (96f - (2 * cap + gap)) / 2f
-            c.drawText(num, 48f, top + cap, p)
-            c.drawText(unit, 48f, top + 2 * cap + gap, p)
+            // Angka ~70% tinggi ikon, satuan ~30%.
+            val numCap = 62f
+            val unitCap = 26f
+            val gap = 4f
+            val top = (96f - (numCap + gap + unitCap)) / 2f
+            fit("888", numCap)
+            c.drawText(num, 48f, top + numCap, p)
+            fit("MB/s", unitCap)
+            c.drawText(unit, 48f, top + numCap + gap + unitCap, p)
         } else {
-            val size = 94f / p.measureText("888 MB/s") * 100f
-            p.textSize = size
-            c.drawText("$num $unit", 48f, (96f + size * 0.72f) / 2f, p)
+            // Satu baris setinggi mungkin; lebar dirapatkan, tapi tidak lebih sempit dari 0.45.
+            val capPx = 70f
+            p.textSize = capPx / 0.72f
+            p.textScaleX = 1f
+            val w1 = p.measureText("888 MB/s")
+            val scale = maxOf(0.45f, minOf(1f, maxW / w1))
+            p.textScaleX = scale
+            // Kalau masih terlalu lebar pada skala minimum, kecilkan font hingga muat.
+            val wNow = p.measureText("888 MB/s")
+            if (wNow > maxW) p.textSize = p.textSize * maxW / wNow
+            c.drawText("$num $unit", 48f, (96f + p.textSize * 0.72f) / 2f, p)
         }
         return bmp
     }
