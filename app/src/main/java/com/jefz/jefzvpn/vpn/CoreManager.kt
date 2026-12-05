@@ -13,10 +13,10 @@ class CoreManager(private val context: Context) {
     private var tunStarted = false
     private var logOffset = 0L
 
-    fun startXray(config: ServerConfig, debug: Boolean = false): Boolean {
+    fun startXray(config: ServerConfig, debug: Boolean = false, yt: ServerConfig? = null): Boolean {
         logOffset = 0
         val configFile = File(context.filesDir, "xray_config.json")
-        configFile.writeText(XrayConfigBuilder.build(config, debug))
+        configFile.writeText(XrayConfigBuilder.build(config, debug, yt))
         val bin = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
         if (!bin.exists()) {
             DebugLog.write("libxray.so tidak ada")

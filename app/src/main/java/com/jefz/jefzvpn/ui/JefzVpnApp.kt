@@ -70,6 +70,7 @@ fun JefzVpnApp(
     val speed by JefzVpnService.speed.collectAsState()
     val usageSummary by usage.summary.collectAsState()
     val debug by appSettings.debug.collectAsState()
+    val ytServerId by appSettings.youtubeServerId.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val glass = LocalGlass.current
@@ -170,6 +171,17 @@ fun JefzVpnApp(
                                 onDelete = { repository.remove(server.id) },
                                 onEdit = { editingServer = server; showAddSheet = true },
                                 onRetestPing = { testPing(server) },
+                                isYoutube = server.id == ytServerId,
+                                onToggleYoutube = {
+                                    val on = server.id != ytServerId
+                                    appSettings.setYoutubeServer(if (on) server.id else null)
+                                    Toast.makeText(
+                                        context,
+                                        if (on) "\"${server.displayName}\" dipakai untuk YouTube (berlaku saat connect berikutnya)"
+                                        else "Server YouTube dimatikan",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(ConfigParser.toLink(server)))
                                     Toast.makeText(context, "Link \"${server.displayName}\" disalin", Toast.LENGTH_SHORT).show()
@@ -352,6 +364,8 @@ private fun ServerRow(
     onDelete: () -> Unit,
     onEdit: () -> Unit,
     onRetestPing: () -> Unit,
+    isYoutube: Boolean,
+    onToggleYoutube: () -> Unit,
     onCopy: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -375,6 +389,9 @@ private fun ServerRow(
         leadingContent = { RadioButton(selected = selected, onClick = onSelect) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (isYoutube) {
+                    Text("YT", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                }
                 Text(
                     pingLabel,
                     color = pingColor,
@@ -386,6 +403,10 @@ private fun ServerRow(
                 Box {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (isYoutube) "Matikan server YouTube" else "Pakai untuk YouTube") },
+                            onClick = { menuOpen = false; onToggleYoutube() }
+                        )
                         DropdownMenuItem(
                             text = { Text("Salin link") },
                             leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },

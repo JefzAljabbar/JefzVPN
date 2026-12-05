@@ -15,7 +15,7 @@ object XrayConfigBuilder {
 
     const val SOCKS_PORT = 10808
 
-    fun build(config: ServerConfig, debug: Boolean = false): String {
+    fun build(config: ServerConfig, debug: Boolean = false, yt: ServerConfig? = null): String {
         val root = JSONObject()
         // access log dimatikan: menulis 1 baris per koneksi memakan I/O tanpa manfaat saat berjalan normal.
         root.put(
@@ -31,8 +31,9 @@ object XrayConfigBuilder {
             put("listen", "127.0.0.1")
             put("protocol", "socks")
             put("settings", JSONObject().put("udp", true))
-            // Debug: sniffing routeOnly supaya log menampilkan nama domain (tujuan tetap IP asli).
-            if (debug) {
+            // Sniffing routeOnly: dipakai untuk routing per domain (server YouTube) dan log debug;
+            // tujuan koneksi tetap IP asli.
+            if (debug || yt != null) {
                 put(
                     "sniffing",
                     JSONObject().put("enabled", true)
@@ -43,12 +44,7 @@ object XrayConfigBuilder {
         }
         root.put("inbounds", JSONArray().put(inbound))
 
-        val outbound = JSONObject().apply {
-            put("tag", "proxy")
-            put("protocol", config.protocol.name.lowercase())
-            put("settings", buildProtocolSettings(config))
-            put("streamSettings", buildStreamSettings(config))
-        }
+        val outbound = proxyOutbound(config, "proxy")
         val direct = JSONObject().apply {
             put("tag", "direct")
             put("protocol", "freedom")
@@ -64,11 +60,13 @@ object XrayConfigBuilder {
         val dnsServers = JSONArray()
         // Hostname server tunnel itu sendiri harus di-resolve langsung (bukan lewat tunnel,
         // yang belum tersambung -> deadlock).
-        if (!config.address.matches(Regex("^[0-9.]+$")) && !config.address.contains(":")) {
-            dnsServers.put(
-                JSONObject().put("address", "localhost")
-                    .put("domains", JSONArray().put("full:" + config.address))
-            )
+        listOfNotNull(config, yt).forEach { c ->
+            if (!c.address.matches(Regex("^[0-9.]+$")) && !c.address.contains(":")) {
+                dnsServers.put(
+                    JSONObject().put("address", "localhost")
+                        .put("domains", JSONArray().put("full:" + c.address))
+                )
+            }
         }
         // Jangan pakai 1.1.1.1: server berbasis Cloudflare Worker tidak bisa connect ke IP
         // Cloudflare (dibalas HTTP error -> "failed to read response length").
@@ -83,7 +81,9 @@ object XrayConfigBuilder {
             put("tag", "block")
             put("protocol", "blackhole")
         }
-        root.put("outbounds", JSONArray().put(outbound).put(direct).put(dnsOut).put(block))
+        val outbounds = JSONArray().put(outbound).put(direct).put(dnsOut).put(block)
+        if (yt != null) outbounds.put(proxyOutbound(yt, "yt-proxy"))
+        root.put("outbounds", outbounds)
         root.put(
             "routing",
             JSONObject().apply {
@@ -100,6 +100,28 @@ object XrayConfigBuilder {
                                 put("outboundTag", "dns-out")
                             }
                         )
+                        // YouTube/Google Video lewat server khusus (IP keluar yang tidak diblokir
+                        // "Sign in to confirm you're not a bot"). Butuh sniffing untuk mengenali domain.
+                        .also { rules ->
+                            if (yt != null) {
+                                rules.put(
+                                    JSONObject().apply {
+                                        put("type", "field")
+                                        put("inboundTag", JSONArray().put("socks-in"))
+                                        put(
+                                            "domain",
+                                            JSONArray()
+                                                .put("domain:youtube.com").put("domain:youtu.be")
+                                                .put("domain:googlevideo.com").put("domain:ytimg.com")
+                                                .put("domain:ggpht.com").put("domain:youtube-nocookie.com")
+                                                .put("domain:ytstatic.com").put("full:youtubei.googleapis.com")
+                                                .put("full:yt3.googleusercontent.com")
+                                        )
+                                        put("outboundTag", "yt-proxy")
+                                    }
+                                )
+                            }
+                        }
                         // Jaringan lokal (LAN) tidak perlu lewat tunnel.
                         .put(
                             JSONObject().apply {
@@ -139,6 +161,13 @@ object XrayConfigBuilder {
         )
 
         return root.toString()
+    }
+
+    private fun proxyOutbound(c: ServerConfig, tag: String): JSONObject = JSONObject().apply {
+        put("tag", tag)
+        put("protocol", c.protocol.name.lowercase())
+        put("settings", buildProtocolSettings(c))
+        put("streamSettings", buildStreamSettings(c))
     }
 
     // Format flat (Xray 25+/26): address/port/id langsung di settings. Format lama

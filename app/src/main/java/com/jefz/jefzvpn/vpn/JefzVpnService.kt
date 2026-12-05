@@ -61,6 +61,7 @@ class JefzVpnService : VpnService() {
     private var debugJob: kotlinx.coroutines.Job? = null
     private var activeConfig: ServerConfig? = null
     private var activeDebug = false
+    private var activeYt: ServerConfig? = null
     private var xrayRestarts = 0
 
     override fun onCreate() {
@@ -105,10 +106,15 @@ class JefzVpnService : VpnService() {
             try {
                 val settings = (application as JefzVpnApp).appSettings
                 val debug = settings.debug.value
+                val ytConfig = settings.youtubeServerId.value?.let { id ->
+                    (application as JefzVpnApp).repository.servers.value.firstOrNull { it.id == id && it.id != config.id }
+                }
                 activeConfig = config
                 activeDebug = debug
+                activeYt = ytConfig
+                DebugLog.write("server YouTube: ${ytConfig?.displayName ?: "-"}")
                 xrayRestarts = 0
-                if (!coreManager.startXray(config, debug)) return@launch fail("xray gagal start")
+                if (!coreManager.startXray(config, debug, ytConfig)) return@launch fail("xray gagal start")
 
                 val builder = Builder()
                     .setSession("JefzVPN")
@@ -187,7 +193,7 @@ class JefzVpnService : VpnService() {
                     activeConfig?.let {
                         xrayRestarts++
                         DebugLog.write("xray berhenti, mulai ulang ($xrayRestarts)")
-                        coreManager.startXray(it, activeDebug)
+                        coreManager.startXray(it, activeDebug, activeYt)
                     }
                 }
                 val key = formatSpeed(down) + formatSpeed(up)
@@ -259,25 +265,26 @@ class JefzVpnService : VpnService() {
     private fun speedIcon(bytesPerSec: Long): Bitmap {
         val kb = bytesPerSec / 1024.0
         val text = when {
-            kb < 1000 -> String.format(Locale.US, "%.0fK", kb)
-            kb < 10_240 -> String.format(Locale.US, "%.1fM", kb / 1024.0)
-            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) + "M"
+            kb < 1000 -> String.format(Locale.US, "%.0f/K", kb)
+            kb < 10_240 -> String.format(Locale.US, "%.1f/M", kb / 1024.0)
+            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) + "/M"
         }
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            // Font bawaan HP (mengikuti font sistem yang dipilih pengguna).
-            typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
+            // Font bawaan HP (font sistem pilihan pengguna), sedikit dirapatkan agar muat lebih besar.
+            typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 700, false)
             else Typeface.DEFAULT_BOLD
+            textScaleX = 0.85f
+            letterSpacing = -0.04f
             textAlign = Paint.Align.RIGHT
         }
-        // Satu baris, angka dan satuan sama besar. Ukuran tetap (dihitung dari teks terlebar "888K")
-        // supaya tidak berubah-ubah; rata kanan supaya posisi stabil.
+        // Isi bitmap sepenuhnya: ukuran mengikuti lebar teks (angka & satuan sama besar), maks. 78 px.
         p.textSize = 100f
-        val size = 92f / p.measureText("888K") * 100f
+        val size = minOf(78f, 95f / p.measureText(text) * 100f)
         p.textSize = size
-        c.drawText(text, 95f, (96f + size * 0.72f) / 2f, p)
+        c.drawText(text, 96f, (96f + size * 0.72f) / 2f, p)
         return bmp
     }
 }

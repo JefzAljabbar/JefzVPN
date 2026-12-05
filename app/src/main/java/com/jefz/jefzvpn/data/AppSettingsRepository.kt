@@ -16,6 +16,14 @@ class AppSettingsRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("jefzvpn_prefs", Context.MODE_PRIVATE)
 
+    /** Server khusus YouTube (opsional): domain YouTube/Google Video lewat server ini. */
+    val youtubeServerId = MutableStateFlow(prefs.getString("yt_server", null))
+
+    fun setYoutubeServer(id: String?) {
+        youtubeServerId.value = id
+        prefs.edit().apply { if (id == null) remove("yt_server") else putString("yt_server", id) }.apply()
+    }
+
     /** Mode debug: xray mencatat akses (nama domain) ke log. Berlaku saat connect berikutnya. */
     val debug = MutableStateFlow(prefs.getBoolean("debug", false))
 
