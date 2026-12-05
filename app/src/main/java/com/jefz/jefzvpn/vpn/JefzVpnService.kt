@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -257,30 +258,26 @@ class JefzVpnService : VpnService() {
 
     private fun speedIcon(bytesPerSec: Long): Bitmap {
         val kb = bytesPerSec / 1024.0
-        val (num, unit) = when {
-            kb < 1000 -> String.format(Locale.US, "%.0f", kb) to "K"
-            kb < 10_240 -> String.format(Locale.US, "%.1f", kb / 1024.0) to "M"
-            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) to "M"
+        val text = when {
+            kb < 1000 -> String.format(Locale.US, "%.0fK", kb)
+            kb < 10_240 -> String.format(Locale.US, "%.1fM", kb / 1024.0)
+            else -> String.format(Locale.US, "%.0f", kb / 1024.0).take(3) + "M"
         }
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            textScaleX = 0.7f
-            textSize = 74f
+            // Font bawaan HP (mengikuti font sistem yang dipilih pengguna).
+            typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
+            else Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.RIGHT
         }
-        // Satu baris: angka tinggi & rapat (rata kanan, posisi stabil) + satuan di kanannya.
-        val maxW = 68f
-        val w = p.measureText(num)
-        if (w > maxW) p.textSize = 74f * maxW / w
-        val baseline = (96f + p.textSize * 0.72f) / 2f
-        c.drawText(num, 72f, baseline, p)
-        p.textSize = 32f
-        p.textScaleX = 0.8f
-        p.textAlign = Paint.Align.LEFT
-        c.drawText(unit, 75f, baseline, p)
+        // Satu baris, angka dan satuan sama besar. Ukuran tetap (dihitung dari teks terlebar "888K")
+        // supaya tidak berubah-ubah; rata kanan supaya posisi stabil.
+        p.textSize = 100f
+        val size = 92f / p.measureText("888K") * 100f
+        p.textSize = size
+        c.drawText(text, 95f, (96f + size * 0.72f) / 2f, p)
         return bmp
     }
 }
