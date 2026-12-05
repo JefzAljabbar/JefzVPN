@@ -168,7 +168,7 @@ fun JefzVpnApp(
                     speed = speed,
                     usage = usageSummary,
                     activeServerName = servers.firstOrNull { it.id == activeId }?.displayName,
-                    speedVertical = speedVertical,
+                    speedVertical = speedVertical == 1,
                     onToggleSpeedLayout = { appSettings.toggleSpeedLayout() }
                 )
 
