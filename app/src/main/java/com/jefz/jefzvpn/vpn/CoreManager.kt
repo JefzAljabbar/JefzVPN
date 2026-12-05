@@ -65,6 +65,8 @@ class CoreManager(private val context: Context) {
         false
     }
 
+    fun xrayAlive(): Boolean = xrayProcess?.isAlive == true
+
     /** Baris baru dari xray.log sejak pemanggilan terakhir (mode debug). */
     fun drainXrayLog(): String = try {
         val f = File(context.filesDir, "xray.log")

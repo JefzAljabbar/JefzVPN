@@ -58,6 +58,9 @@ class JefzVpnService : VpnService() {
     private val scope = CoroutineScope(Dispatchers.IO)
     private var speedJob: kotlinx.coroutines.Job? = null
     private var debugJob: kotlinx.coroutines.Job? = null
+    private var activeConfig: ServerConfig? = null
+    private var activeDebug = false
+    private var xrayRestarts = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -101,6 +104,9 @@ class JefzVpnService : VpnService() {
             try {
                 val settings = (application as JefzVpnApp).appSettings
                 val debug = settings.debug.value
+                activeConfig = config
+                activeDebug = debug
+                xrayRestarts = 0
                 if (!coreManager.startXray(config, debug)) return@launch fail("xray gagal start")
 
                 val builder = Builder()
@@ -173,7 +179,16 @@ class JefzVpnService : VpnService() {
                 lastTx = tx
                 speed.value = SpeedStats(down, up)
                 usage.add(down + up)
-                if (++tick % 10 == 0) usage.flush()
+                tick++
+                if (tick % 10 == 0) usage.flush()
+                // Watchdog: kalau xray berhenti sendiri, hidupkan lagi (maks. 5x per sesi).
+                if (tick % 5 == 0 && !coreManager.xrayAlive() && xrayRestarts < 5) {
+                    activeConfig?.let {
+                        xrayRestarts++
+                        DebugLog.write("xray berhenti, mulai ulang ($xrayRestarts)")
+                        coreManager.startXray(it, activeDebug)
+                    }
+                }
                 val key = formatSpeed(down) + formatSpeed(up)
                 if (key != lastKey) {
                     lastKey = key
@@ -242,7 +257,6 @@ class JefzVpnService : VpnService() {
 
     private fun speedIcon(bytesPerSec: Long): Bitmap {
         val kb = bytesPerSec / 1024.0
-        // Angka maksimal 3 karakter, font monospace, rata kanan -> posisi digit tidak bergeser-geser.
         val (num, unit) = when {
             kb < 1000 -> String.format(Locale.US, "%.0f", kb) to "K"
             kb < 10_240 -> String.format(Locale.US, "%.1f", kb / 1024.0) to "M"
@@ -252,13 +266,21 @@ class JefzVpnService : VpnService() {
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            textScaleX = 0.7f
+            textSize = 74f
             textAlign = Paint.Align.RIGHT
-            textSize = 50f
         }
-        c.drawText(num, 92f, 52f, p)
-        p.textSize = 38f
-        c.drawText(unit, 92f, 92f, p)
+        // Satu baris: angka tinggi & rapat (rata kanan, posisi stabil) + satuan di kanannya.
+        val maxW = 68f
+        val w = p.measureText(num)
+        if (w > maxW) p.textSize = 74f * maxW / w
+        val baseline = (96f + p.textSize * 0.72f) / 2f
+        c.drawText(num, 72f, baseline, p)
+        p.textSize = 32f
+        p.textScaleX = 0.8f
+        p.textAlign = Paint.Align.LEFT
+        c.drawText(unit, 75f, baseline, p)
         return bmp
     }
 }
